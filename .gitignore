@@ -1,0 +1,7 @@
+/node_modules/
+/dist/
+/build/
+/service/bin/7zz
+/service/bin/7zz-host
+/service/bin/7zip-License.txt
+/service/bin/7zip-README.txt

@@ -1,0 +1,5 @@
+{
+  "id": "com.tk.pouch.service",
+  "description": "Pouch service",
+  "services": [ { "name": "com.tk.pouch.service", "description": "File access, archives and background tasks for Pouch" } ]
+}

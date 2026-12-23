@@ -1,0 +1,18 @@
+{
+  "name": "pouch",
+  "private": true,
+  "version": "0.1.0",
+  "description": "File manager and archive viewer for LG webOS TVs (USB drives, TV storage, ZIP/7z/TAR with 7-Zip)",
+  "license": "MIT",
+  "scripts": {
+    "check": "node tools/check.js",
+    "test": "node tools/test.js && node tools/uitest.js",
+    "dev": "node tools/dev.js",
+    "build": "sh tools/build.sh"
+  },
+  "devDependencies": {
+    "@webos-tools/cli": "^3.2.6",
+    "acorn": "^8.19.2",
+    "jsdom": "^26.1.0"
+  }
+}
