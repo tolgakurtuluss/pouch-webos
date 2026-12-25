@@ -8,7 +8,7 @@ Pouch lets you browse USB drives and the TV's own storage, open ZIP, 7z and TAR 
 
 It follows the idea of [Fluffy](https://github.com/mlm-games/fluffy), the TV-friendly file manager for Android TV, but it is a new app written from scratch for webOS: a web app for the screen and a small Node.js service that does the file work, with the official 7-Zip program for archives.
 
-> **Status: 0.1.0, first version.** Tested on a computer (service tests on Node.js 0.12, 8.12 and 22, the ARM 7-Zip build under qemu, and a UI walk-through in jsdom). 0.1.0 stayed on "Loading" on a real TV; 0.1.1 fixes that. Reports are very welcome.
+> **Status: 0.1.1, early version.** Tested on a computer (service tests on Node.js 0.12, 8.12 and 22, the ARM 7-Zip build under qemu, and a UI walk-through in jsdom). 0.1.0 stayed on "Loading" on a real TV; 0.1.1 fixes that. Reports are very welcome.
 
 ## Features
 
