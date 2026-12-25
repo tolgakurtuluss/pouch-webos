@@ -11,9 +11,16 @@ var root = path.join(__dirname, '..');
 var errors = [];
 function read(p) { return fs.readFileSync(path.join(root, p), 'utf8'); }
 
-var es5 = ['app/app.js', 'app/core.js', 'app/i18n.js', 'service/index.js', 'service/sevenzip.js', 'service/fsops.js', 'service/archives.js', 'service/tasks.js', 'service/fileserver.js'];
+var es5 = ['app/app.js', 'app/core.js', 'app/strings.js', 'service/index.js', 'service/sevenzip.js', 'service/fsops.js', 'service/archives.js', 'service/tasks.js', 'service/fileserver.js', 'service/trash.js', 'service/media.js', 'service/share.js'];
 es5.forEach(function (f) {
   try { acorn.parse(read(f), { ecmaVersion: 5, sourceType: 'script' }); } catch (e) { errors.push(f + ': not ES5 (' + e.message + ')'); }
+});
+
+// The bundled QR code library and the Wi-Fi transfer page scripts must parse as ES5 too.
+try { acorn.parse(read('app/lib/qrcode.js'), { ecmaVersion: 5 }); } catch (e) { errors.push('app/lib/qrcode.js: not ES5 (' + e.message + ')'); }
+require(path.join(root, 'service/share.js'))._pages.forEach(function (html, i) {
+  var m = /<script>([\s\S]*?)<\/script>/.exec(html);
+  try { acorn.parse(m[1], { ecmaVersion: 5 }); } catch (e) { errors.push('Wi-Fi transfer page ' + i + ': not ES5 (' + e.message + ')'); }
 });
 
 // APIs that ES5 parsing does not catch but Node.js 0.12 / Chromium 38 lack.

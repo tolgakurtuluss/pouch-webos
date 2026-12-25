@@ -3,112 +3,155 @@
 <head>
 <meta charset="utf-8">
 <title>Pouch</title>
-<!-- Plain CSS for Chromium 38 (webOS 3): no custom properties, no flex gap, no backdrop blur. -->
+<!-- Plain CSS for webOS 1-2 (WebKit) and webOS 3+ (Chromium 38 and later): no custom properties, no flex gap,
+     no backdrop blur; -webkit- prefixes kept next to the standard names. -->
 <style>
-  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: #0f1419; color: #e8ecf1; font-family: 'LG Smart UI', 'Museo Sans', Roboto, 'Noto Sans', sans-serif; font-size: 28px; }
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: #0e1318; color: #e8ecf1; font-family: 'LG Smart UI', 'Museo Sans', Roboto, 'Noto Sans', 'DejaVu Sans', sans-serif; font-size: 28px; }
   .hide { display: none !important; }
   svg { width: 100%; height: 100%; display: block; }
-
-  #top { position: absolute; left: 0; top: 0; width: 1920px; height: 96px; background: #151b23; border-bottom: 2px solid #222b36; }
-  #brand { position: absolute; left: 40px; top: 22px; font-size: 38px; font-weight: 700; letter-spacing: .5px; color: #fff; }
-  #brand i { color: #a77bf3; font-style: normal; }
-  #crumb { position: absolute; left: 400px; top: 28px; width: 820px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #9aa6b5; font-size: 28px; }
-  #crumb .seg.last { color: #fff; font-weight: 600; } #crumb .sep { margin: 0 12px; color: #55606e; } #crumb .dim { color: #7b8796; }
-  #tools { position: absolute; right: 150px; top: 20px; white-space: nowrap; }
-  .tool { display: inline-block; margin-left: 10px; padding: 10px 20px; border-radius: 30px; background: #1f2732; color: #c9d1db; font-size: 24px; border: 2px solid transparent; }
-  .tool.focus { background: #2d6cdf; color: #fff; border-color: #8fb4ff; }
-  #badges { position: absolute; right: 36px; top: 30px; }
-  .badge { padding: 6px 14px; border-radius: 8px; font-size: 20px; font-weight: 700; }
-  .badge.root { background: #4a1f2a; color: #ff9aae; }
   .dot { display: inline-block; width: 16px; height: 16px; border-radius: 4px; margin-right: 10px; vertical-align: -1px; }
   .dot.red { background: #e5484d; } .dot.green { background: #3fb950; } .dot.yellow { background: #f5c518; } .dot.blue { background: #3b82f6; }
 
-  #side { position: absolute; left: 0; top: 98px; width: 360px; height: 912px; background: #121821; border-right: 2px solid #1d2530; overflow: hidden; }
-  .sidehead { padding: 26px 32px 10px; color: #6f7b8a; font-size: 20px; letter-spacing: 2px; text-transform: uppercase; }
-  .sitem { position: relative; height: 84px; margin: 4px 14px; border-radius: 14px; border: 2px solid transparent; }
-  .sitem .ico { position: absolute; left: 16px; top: 18px; width: 46px; height: 46px; }
-  .sitem .stext { position: absolute; left: 78px; right: 12px; top: 14px; }
-  .sitem b { display: block; font-size: 27px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .sitem small { display: block; font-size: 19px; color: #7b8796; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .sitem.last { margin-bottom: 26px; }
-  .sitem.active { background: #1b2430; }
-  .sitem.focus { background: #2d6cdf; border-color: #8fb4ff; }
-  .sitem.focus small { color: #dbe6ff; }
+  /* top bar */
+  #top { position: absolute; left: 0; top: 0; width: 1920px; height: 96px; background: #141a22; border-bottom: 2px solid #212a35; }
+  #brand { position: absolute; left: 34px; top: 20px; width: 290px; font-size: 40px; font-weight: 700; color: #fff; letter-spacing: .5px; }
+  #brand img { width: 52px; height: 52px; vertical-align: -12px; margin-right: 12px; }
+  #brand i { color: #a77bf3; font-style: normal; }
+  #crumb { position: absolute; left: 400px; top: 30px; width: 760px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #9aa6b5; font-size: 27px; }
+  #crumb .seg.last { color: #fff; font-weight: 600; } #crumb .sep { margin: 0 12px; color: #55606e; } #crumb .dim { color: #7b8796; }
+  #tools { position: absolute; right: 140px; top: 20px; white-space: nowrap; }
+  .tool { display: inline-block; margin-left: 8px; padding: 10px 18px; border-radius: 30px; background: #1d2530; color: #c9d1db; font-size: 23px; border: 2px solid transparent; }
+  .tool.focus { background: #2d6cdf; color: #fff; border-color: #9cbcff; }
+  #badges { position: absolute; right: 30px; top: 30px; }
+  .badge { padding: 6px 12px; border-radius: 8px; font-size: 19px; font-weight: 700; letter-spacing: 1px; background: #4a1f2a; color: #ff9aae; }
 
-  #main { position: absolute; left: 362px; top: 98px; width: 1558px; height: 912px; }
-  #listhead { position: absolute; left: 0; top: 0; width: 1558px; height: 56px; border-bottom: 1px solid #1f2732; }
-  #listinfo { position: absolute; left: 40px; top: 14px; color: #8a96a5; font-size: 22px; width: 900px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* side panel */
+  #side { position: absolute; left: 0; top: 98px; width: 360px; height: 914px; background: #11171f; border-right: 2px solid #1b232d; overflow: hidden; }
+  #sidein { position: relative; padding-bottom: 20px; }
+  .shead { padding: 18px 30px 6px; color: #6f7b8a; font-size: 18px; letter-spacing: 2px; text-transform: uppercase; }
+  .sitem { position: relative; height: 62px; margin: 2px 12px; border-radius: 12px; border: 2px solid transparent; }
+  .sitem .ico { position: absolute; left: 14px; top: 11px; width: 38px; height: 38px; }
+  .sitem .stext { position: absolute; left: 66px; right: 10px; top: 6px; }
+  .sitem b { display: block; font-size: 25px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 30px; }
+  .sitem small { display: block; font-size: 17px; color: #7b8796; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 20px; }
+  .sitem.one .stext { top: 14px; }
+  .sitem.active { background: #18212c; }
+  .sitem.focus { background: #2d6cdf; border-color: #9cbcff; }
+  .sitem.focus small { color: #dbe6ff; }
+  .sitem.muted b { color: #6f7b8a; font-size: 21px; }
+
+  /* main list */
+  #main { position: absolute; left: 362px; top: 98px; width: 1558px; height: 914px; }
+  #listhead { position: absolute; left: 0; top: 0; width: 1558px; height: 54px; border-bottom: 1px solid #1d2530; }
+  #listinfo { position: absolute; left: 40px; top: 13px; color: #8a96a5; font-size: 22px; width: 980px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #listinfo .flt { color: #f5c518; }
   #cols { position: absolute; right: 70px; top: 14px; color: #6f7b8a; font-size: 20px; }
   #cols span { display: inline-block; text-align: right; } #cols .c1 { width: 170px; } #cols .c2 { width: 280px; }
-  #list { position: absolute; left: 0; top: 60px; width: 1558px; height: 820px; overflow: hidden; }
+  #list { position: absolute; left: 0; top: 58px; width: 1558px; height: 830px; overflow: hidden; }
   #rows { position: absolute; left: 24px; top: 8px; width: 1480px; }
   .row { position: relative; height: 62px; margin-bottom: 4px; border-radius: 12px; border: 2px solid transparent; white-space: nowrap; }
-  .row .chk { position: absolute; left: 10px; top: 14px; width: 30px; height: 30px; border-radius: 8px; text-align: center; line-height: 30px; font-size: 22px; color: #fff; }
-  .row.sel .chk { background: #f5c518; color: #222; }
+  .row .chk { position: absolute; left: 10px; top: 14px; width: 30px; height: 30px; border-radius: 8px; text-align: center; line-height: 30px; font-size: 22px; color: #222; }
+  .row.sel .chk { background: #f5c518; }
   .row .ico { position: absolute; left: 52px; top: 10px; width: 42px; height: 42px; }
   .row .nm { position: absolute; left: 112px; right: 470px; top: 12px; overflow: hidden; text-overflow: ellipsis; font-size: 28px; }
-  .row .nm em { font-style: normal; color: #8a96a5; font-size: 22px; }
-  .row .nm small { display: inline; margin-left: 16px; font-size: 20px; color: #7b8796; }
-  .row .sz { position: absolute; right: 300px; width: 160px; top: 16px; text-align: right; color: #9aa6b5; font-size: 24px; }
-  .row .dt { position: absolute; right: 16px; width: 270px; top: 16px; text-align: right; color: #7b8796; font-size: 24px; }
+  .row .nm em { font-style: normal; color: #8a96a5; font-size: 21px; }
+  .row .nm small { margin-left: 16px; font-size: 20px; color: #7b8796; }
+  .row .sz { position: absolute; right: 300px; width: 160px; top: 16px; text-align: right; color: #9aa6b5; font-size: 23px; }
+  .row .dt { position: absolute; right: 16px; width: 270px; top: 16px; text-align: right; color: #7b8796; font-size: 23px; }
   .row.sel { background: #2a2614; }
-  .row.focus { background: #2d6cdf; border-color: #8fb4ff; }
+  .row.focus { background: #2d6cdf; border-color: #9cbcff; }
   .row.focus .sz, .row.focus .dt, .row.focus .nm small, .row.focus .nm em { color: #dbe6ff; }
   .row.broken .nm { color: #ff8a8a; }
-  #scroll { position: absolute; right: 18px; top: 70px; width: 8px; border-radius: 4px; background: #3a4655; display: none; }
-  .msg { padding: 120px 40px; text-align: center; color: #8a96a5; font-size: 30px; }
+  .row.group { margin-top: 10px; }
+  /* grid */
+  .tile { position: absolute; width: 272px; height: 252px; border-radius: 16px; border: 3px solid transparent; background: #141b24; overflow: hidden; }
+  .tile .thumb { position: absolute; left: 12px; top: 12px; width: 242px; height: 160px; border-radius: 10px; background: #0b1016; overflow: hidden; text-align: center; }
+  .tile .thumb .ico { width: 96px; height: 96px; margin: 32px auto 0; }
+  .tile .thumb img { width: 242px; height: 160px; object-fit: cover; display: block; }
+  .tile .tn { position: absolute; left: 14px; right: 14px; top: 182px; font-size: 22px; line-height: 28px; height: 56px; overflow: hidden; word-wrap: break-word; }
+  .tile .tchk { position: absolute; right: 18px; top: 18px; width: 34px; height: 34px; border-radius: 8px; background: #f5c518; color: #222; text-align: center; line-height: 34px; font-size: 24px; }
+  .tile.sel { background: #2a2614; }
+  .tile.focus { background: #2d6cdf; border-color: #9cbcff; }
+  #scroll { position: absolute; right: 16px; top: 66px; width: 8px; border-radius: 4px; background: #3a4655; display: none; }
+  .msg { padding: 120px 60px; text-align: center; color: #8a96a5; font-size: 30px; line-height: 1.4; }
   .msg.bad { color: #ff8a8a; }
 
-  #bar { position: absolute; left: 0; bottom: 0; width: 1920px; height: 68px; background: #151b23; border-top: 2px solid #222b36; white-space: nowrap; }
-  #bar .hint { position: absolute; left: 40px; top: 18px; width: 900px; overflow: hidden; text-overflow: ellipsis; color: #8a96a5; font-size: 23px; }
+  /* bottom bar */
+  #bar { position: absolute; left: 0; bottom: 0; width: 1920px; height: 66px; background: #141a22; border-top: 2px solid #212a35; white-space: nowrap; }
+  #bar .hint { position: absolute; left: 34px; top: 18px; width: 900px; overflow: hidden; text-overflow: ellipsis; color: #8a96a5; font-size: 22px; }
   #bar .hint.clip { color: #f5c518; }
-  #bar .tbar { position: absolute; left: 960px; top: 14px; width: 380px; height: 36px; border-radius: 8px; background: #1f2732; overflow: hidden; font-size: 20px; line-height: 36px; padding-left: 12px; box-sizing: border-box; text-overflow: ellipsis; }
-  #bar .tbar b { font-weight: 600; } #bar .tbar i { position: absolute; left: 0; bottom: 0; height: 4px; background: #3fb950; }
-  #bar .keys { position: absolute; right: 36px; top: 20px; color: #9aa6b5; font-size: 22px; }
-  #bar .keys .dot { margin-left: 22px; }
+  #bar .tbar { position: absolute; left: 960px; top: 14px; width: 380px; height: 36px; border-radius: 8px; background: #1d2530; overflow: hidden; font-size: 19px; line-height: 36px; padding-left: 12px; box-sizing: border-box; }
+  #bar .tbar i { position: absolute; left: 0; bottom: 0; height: 4px; background: #3fb950; }
+  #bar .keys { position: absolute; right: 30px; top: 20px; color: #9aa6b5; font-size: 21px; }
+  #bar .keys .dot { margin-left: 20px; }
 
-  #modal { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; background: rgba(5, 8, 12, .72); display: none; }
+  /* dialogs */
+  #modal { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; background: rgba(5, 8, 12, .74); display: none; }
   #modal.show { display: block; }
-  .mbox { position: absolute; left: 610px; top: 110px; width: 700px; max-height: 860px; padding: 30px 34px 26px; background: #1a212b; border-radius: 22px; border: 2px solid #2c3644; box-shadow: 0 20px 60px rgba(0,0,0,.5); }
-  #modal.wide .mbox { left: 410px; width: 1100px; }
+  .mbox { position: absolute; left: 610px; top: 100px; width: 700px; padding: 30px 34px 26px; background: #19202a; border-radius: 22px; border: 2px solid #2b3542; -webkit-box-shadow: 0 20px 60px rgba(0,0,0,.5); box-shadow: 0 20px 60px rgba(0,0,0,.5); }
+  #modal.wide .mbox { left: 360px; width: 1200px; }
   .mtitle { font-size: 32px; font-weight: 700; margin-bottom: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .mtext { color: #b8c2ce; font-size: 25px; line-height: 1.4; margin-bottom: 18px; word-wrap: break-word; }
+  .mtext { color: #b8c2ce; font-size: 25px; line-height: 1.4; margin-bottom: 16px; word-wrap: break-word; }
   .mtext .ver { margin-top: 14px; color: #6f7b8a; font-size: 21px; }
-  .mitems { max-height: 640px; overflow: hidden; }
-  .mi { position: relative; padding: 14px 22px; margin: 6px 0; border-radius: 12px; background: #222b36; border: 2px solid transparent; font-size: 27px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .mi small { display: block; color: #8a96a5; font-size: 20px; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .mi.focus { background: #2d6cdf; border-color: #8fb4ff; } .mi.focus small { color: #dbe6ff; }
+  .mitems { max-height: 620px; overflow: hidden; position: relative; }
+  .mi { position: relative; padding: 13px 22px; margin: 6px 0; border-radius: 12px; background: #212a35; border: 2px solid transparent; font-size: 26px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mi small { display: block; color: #8a96a5; font-size: 19px; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mi.focus { background: #2d6cdf; border-color: #9cbcff; } .mi.focus small { color: #dbe6ff; }
   .mi.primary { background: #263a5e; } .mi.primary.focus { background: #2d6cdf; }
   .mi.danger { color: #ff9aae; } .mi.danger.focus { background: #c2334d; color: #fff; border-color: #ff9aae; }
   .mi.off { color: #6f7b8a; }
-  .mi.field span, .mi.choice span { display: block; color: #8a96a5; font-size: 20px; margin-bottom: 6px; }
-  .mi.field input { width: 100%; box-sizing: border-box; font: inherit; font-size: 28px; padding: 8px 12px; border-radius: 8px; border: 2px solid #3a4655; background: #0f1419; color: #fff; outline: none; }
+  .mi.sep { margin-top: 16px; }
+  .mi.field span, .mi.choice span { display: block; color: #8a96a5; font-size: 19px; margin-bottom: 6px; }
+  .mi.field input { width: 100%; box-sizing: border-box; font: inherit; font-size: 28px; padding: 8px 12px; border-radius: 8px; border: 2px solid #3a4655; background: #0e1318; color: #fff; outline: none; }
   .mi.field.focus input { border-color: #fff; }
-  .mi.choice b { font-weight: 600; } .mi.choice i { position: absolute; right: 22px; top: 36px; font-style: normal; color: #8a96a5; }
+  .mi.choice b { font-weight: 600; } .mi.choice i { position: absolute; right: 22px; top: 34px; font-style: normal; color: #8a96a5; }
   .mi.task.running small { color: #8fe39b; } .mi.task.failed small { color: #ff9aae; } .mi.task.focus small { color: #fff; }
   .mnote { margin-top: 12px; color: #6f7b8a; font-size: 20px; }
-  table.props { border-collapse: collapse; width: 100%; font-size: 24px; }
+  table.props { border-collapse: collapse; width: 100%; font-size: 23px; }
   table.props th { text-align: left; color: #8a96a5; font-weight: 400; padding: 6px 24px 6px 0; width: 240px; vertical-align: top; }
   table.props td { color: #e8ecf1; padding: 6px 0; word-break: break-all; }
+  table.keys th { width: 260px; color: #fff; font-weight: 600; }
+  .qr { float: right; width: 300px; height: 300px; margin: 0 0 10px 30px; background: #fff; border-radius: 12px; padding: 10px; box-sizing: border-box; }
+  .shareurl { font-size: 34px; color: #fff; font-weight: 600; margin: 10px 0; word-break: break-all; }
+  .sharepin { font-size: 44px; letter-spacing: 6px; color: #f5c518; font-weight: 700; margin: 10px 0 16px; }
 
+  /* viewers */
   #viewer { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; background: #000; display: none; }
   #viewer.show { display: block; }
-  .vhead { position: absolute; left: 0; top: 0; width: 1920px; height: 64px; padding: 16px 40px; box-sizing: border-box; background: rgba(20,26,34,.85); font-size: 26px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; z-index: 2; }
-  .vbody { position: absolute; left: 0; top: 64px; width: 1920px; height: 1016px; }
-  .vbody img { position: absolute; left: 0; top: 0; right: 0; bottom: 0; margin: auto; max-width: 1920px; max-height: 1016px; }
+  .vhead { position: absolute; left: 0; top: 0; width: 1920px; height: 64px; padding: 16px 40px; box-sizing: border-box; background: rgba(20,26,34,.88); font-size: 25px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; z-index: 3; }
+  .vhead small { float: right; color: #9aa6b5; font-size: 21px; }
+  .vbody { position: absolute; left: 0; top: 64px; width: 1920px; height: 1016px; overflow: hidden; }
+  .vbody img { position: absolute; left: 50%; top: 50%; max-width: 1920px; max-height: 1016px; -webkit-transform: translate(-50%, -50%); transform: translate(-50%, -50%); }
+  .vbody img.zoomed { max-width: none; max-height: none; }
   .vbody video { width: 1920px; height: 1016px; background: #000; }
   .vbody video.audio { height: 0; }
-  .audioname { padding: 380px 40px; text-align: center; font-size: 40px; color: #f08c3a; }
-  .vbody pre { margin: 0; height: 1016px; overflow: hidden; padding: 24px 40px; box-sizing: border-box; font: 24px/1.45 'DejaVu Sans Mono', 'Liberation Mono', monospace; color: #dfe6ee; white-space: pre-wrap; word-wrap: break-word; background: #0f1419; }
-  .vnote { position: absolute; right: 30px; bottom: 20px; padding: 8px 16px; background: #2a2614; color: #f5c518; border-radius: 8px; font-size: 20px; }
+  .audioname { padding: 330px 40px 0; text-align: center; font-size: 42px; color: #f08c3a; }
+  .audiopos { text-align: center; font-size: 28px; color: #9aa6b5; margin-top: 20px; }
+  .vbody pre { margin: 0; height: 1016px; overflow: hidden; padding: 24px 40px; box-sizing: border-box; font: 24px/1.45 'DejaVu Sans Mono', 'Liberation Mono', monospace; color: #dfe6ee; white-space: pre-wrap; word-wrap: break-word; background: #0e1318; }
+  .vnote { position: absolute; right: 30px; bottom: 20px; padding: 8px 16px; background: rgba(20,26,34,.9); color: #f5c518; border-radius: 8px; font-size: 20px; z-index: 3; }
+  .vbody textarea { width: 1920px; height: 1016px; box-sizing: border-box; padding: 24px 40px; border: 0; outline: none; resize: none; background: #0e1318; color: #dfe6ee; font: 24px/1.45 'DejaVu Sans Mono', 'Liberation Mono', monospace; }
 
-  #toast { position: absolute; left: 50%; bottom: 100px; width: 1100px; margin-left: -550px; padding: 18px 28px; box-sizing: border-box; border-radius: 14px; background: #233142; color: #fff; font-size: 25px; text-align: center; opacity: 0; -webkit-transition: opacity .25s; transition: opacity .25s; pointer-events: none; }
+  /* tour */
+  #tour { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; display: none; }
+  #tour.show { display: block; }
+  #tourspot { position: absolute; border-radius: 18px; border: 3px solid #f5c518; -webkit-box-shadow: 0 0 0 3000px rgba(4, 7, 11, .78); box-shadow: 0 0 0 3000px rgba(4, 7, 11, .78); -webkit-transition: all .3s; transition: all .3s; }
+  #tourbox { position: absolute; width: 760px; padding: 34px 40px 30px; background: #19202a; border-radius: 22px; border: 2px solid #3a4655; -webkit-box-shadow: 0 20px 60px rgba(0,0,0,.6); box-shadow: 0 20px 60px rgba(0,0,0,.6); }
+  #tourbox h2 { margin: 0 0 14px; font-size: 38px; }
+  #tourbox p { margin: 0 0 22px; color: #c9d1db; font-size: 27px; line-height: 1.45; }
+  #tourbox .step { color: #8a96a5; font-size: 20px; margin-bottom: 8px; letter-spacing: 1px; }
+  #tourbox .tbtn { display: inline-block; margin-right: 12px; padding: 12px 24px; border-radius: 30px; background: #212a35; font-size: 23px; border: 2px solid transparent; }
+  #tourbox .tbtn.focus { background: #2d6cdf; border-color: #9cbcff; }
+  #tourbox .pips { float: right; margin-top: 18px; }
+  #tourbox .pips i { display: inline-block; width: 12px; height: 12px; border-radius: 6px; background: #3a4655; margin-left: 8px; }
+  #tourbox .pips i.on { background: #f5c518; }
+
+  #toast { position: absolute; left: 410px; bottom: 96px; width: 1100px; padding: 18px 28px; box-sizing: border-box; border-radius: 14px; background: #233142; color: #fff; font-size: 24px; text-align: center; opacity: 0; -webkit-transition: opacity .25s; transition: opacity .25s; pointer-events: none; }
   #toast.show { opacity: 1; } #toast.bad { background: #5a1f2b; }
 </style>
 </head>
 <body>
-  <div id="top"><div id="brand">Pouch<i>.</i></div><div id="crumb"></div><div id="tools"></div><div id="badges"></div></div>
-  <div id="side"></div>
+  <div id="top"><div id="brand"><img src="img/icon-80.png" alt="">Pouch<i>.</i></div><div id="crumb"></div><div id="tools"></div><div id="badges"></div></div>
+  <div id="side"><div id="sidein"></div></div>
   <div id="main">
     <div id="listhead"><div id="listinfo"></div><div id="cols"></div></div>
     <div id="list"><div id="rows"></div></div>
@@ -117,9 +160,11 @@
   <div id="bar"></div>
   <div id="modal"></div>
   <div id="viewer"></div>
+  <div id="tour"><div id="tourspot"></div><div id="tourbox"></div></div>
   <div id="toast"></div>
-  <script src="i18n.js"></script>
+  <script src="strings.js"></script>
   <script src="core.js"></script>
+  <script src="lib/qrcode.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

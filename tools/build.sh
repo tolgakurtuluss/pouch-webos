@@ -4,6 +4,7 @@
 set -e
 cd "$(dirname "$0")/.."
 [ -f service/bin/7zz ] || { echo "service/bin/7zz is missing: run sh tools/build-7zz.sh" >&2; exit 1; }
+[ -f service/bin/7zz-arm64 ] || { echo "service/bin/7zz-arm64 is missing: run sh tools/build-7zz.sh arm64" >&2; exit 1; }
 node tools/check.js
 node tools/test.js
 node tools/uitest.js
@@ -11,7 +12,7 @@ rm -rf dist && mkdir -p dist/src
 cp -R app dist/src/app
 cp -R service dist/src/service
 rm -f dist/src/service/bin/7zz-host
-chmod 755 dist/src/service/bin/7zz
+chmod 755 dist/src/service/bin/7zz dist/src/service/bin/7zz-arm64
 npx ares-package dist/src/app dist/src/service -o dist
 VER=$(node -p "require('./app/appinfo.json').version")
 IPK="com.tk.pouch_${VER}_all.ipk"

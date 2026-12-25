@@ -3,7 +3,8 @@
 (function (root) {
   'use strict';
   var KINDS = {
-    archive: /\.(zip|7z|tar|tar\.gz|tgz|tar\.bz2|tbz2|tbz|tar\.xz|txz|tar\.zst|tzst|tar\.lzma|tlz|gz|bz2|xz|zst|lzma|apk|jar|war|xpi|ipk|deb|rar|iso|cab|rpm|cpio|wim|arj|lzh|z)$/i,
+    app: /\.ipk$/i,
+    archive: /\.(zip|7z|tar|tar\.gz|tgz|tar\.bz2|tbz2|tbz|tar\.xz|txz|tar\.zst|tzst|tar\.lzma|tlz|gz|bz2|xz|zst|lzma|apk|jar|war|xpi|deb|rar|iso|cab|rpm|cpio|wim|arj|lzh|z)$/i,
     image: /\.(jpe?g|png|gif|webp|bmp|ico|svg)$/i,
     video: /\.(mp4|m4v|mov|mkv|webm|avi|ts|m2ts|mpe?g|wmv|flv|3gp)$/i,
     audio: /\.(mp3|m4a|aac|wav|ogg|oga|opus|flac|wma)$/i,
@@ -13,6 +14,7 @@
   function kindOf(name, isDir) {
     if (isDir) return 'folder';
     var n = String(name || '');
+    if (KINDS.app.test(n)) return 'app';
     if (KINDS.archive.test(n)) return 'archive';
     if (KINDS.image.test(n)) return 'image';
     if (KINDS.video.test(n)) return 'video';
@@ -61,11 +63,17 @@
       var c = 0;
       if (key === 'size') c = (a.size || 0) - (b.size || 0);
       else if (key === 'date') c = (a.mtime || 0) - (b.mtime || 0);
+      else if (key === 'type') c = natural(ext(a.name), ext(b.name));
       if (!c) return natural(a.name, b.name) * (key === 'name' ? dir : 1);
       return c * dir;
     });
     return list;
   }
+
+  function ext(name) { var m = /\.([^.\/]+)$/.exec(String(name || '')); return m ? m[1].toLowerCase() : ''; }
+
+  // Can 7-Zip open it like a folder? (.ipk files are apps, but they are archives too.)
+  function isArchive(name) { return KINDS.archive.test(String(name || '')) || KINDS.app.test(String(name || '')); }
 
   function join(a, b) {
     if (!a) return b;
@@ -107,6 +115,27 @@
 
   function locKey(loc) { return loc.arc ? loc.arc.file + '::' + (loc.arc.inner || '') : loc.path; }
 
-  var api = { kindOf: kindOf, size: size, date: date, natural: natural, arrange: arrange, join: join, parent: parent, base: base, stem: stem, crumbs: crumbs, locKey: locKey, KINDS: KINDS };
+  // Keeps entries whose name contains every word of q (case-insensitive).
+  function filterBy(list, q) {
+    var words = String(q || '').toLowerCase().split(/\s+/).filter(function (w) { return w; });
+    if (!words.length) return list;
+    return list.filter(function (e) {
+      var n = String(e.name).toLowerCase();
+      for (var i = 0; i < words.length; i++) if (n.indexOf(words[i]) < 0) return false;
+      return true;
+    });
+  }
+
+  function ago(ms, now) {
+    var d = Math.max(0, ((now || Date.now()) - ms) / 1000);
+    if (d < 90) return 'just now';
+    if (d < 3600) return Math.round(d / 60) + ' min ago';
+    if (d < 86400) return Math.round(d / 3600) + ' h ago';
+    if (d < 86400 * 30) return Math.round(d / 86400) + ' days ago';
+    return date(ms).slice(0, 10);
+  }
+
+  var api = { kindOf: kindOf, size: size, date: date, natural: natural, arrange: arrange, join: join, parent: parent, base: base, stem: stem, ext: ext,
+    isArchive: isArchive, filterBy: filterBy, ago: ago, crumbs: crumbs, locKey: locKey, KINDS: KINDS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Core = api;
 })(this);

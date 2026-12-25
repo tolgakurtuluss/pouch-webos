@@ -203,22 +203,16 @@ function mkdirp(d, cb) {
   });
 }
 
-// Name search below root. Matches folders and files whose name contains every word of q (case-insensitive).
-function search(root, q, opts, cb) {
+// Walks below the roots without following symlinks. onEntry(full, stat, name) for every entry.
+// opts: maxVisit, timeMs, isCancelled. cb(err, { visited, truncated }).
+function walk(roots, opts, onEntry, cb) {
   opts = opts || {};
-  var words = String(q || '').toLowerCase().split(/\s+/).filter(function (w) { return w; });
-  var max = opts.max || 500, maxVisit = opts.maxVisit || 60000, timeMs = opts.timeMs || 20000;
-  var found = [], visited = 0, started = Date.now(), stack = [root], truncated = false;
-  if (!words.length) return setTimeout(function () { cb(null, { results: [], truncated: false }); }, 0);
-  function match(name) {
-    var n = name.toLowerCase();
-    for (var i = 0; i < words.length; i++) if (n.indexOf(words[i]) < 0) return false;
-    return true;
-  }
+  var maxVisit = opts.maxVisit || 100000, timeMs = opts.timeMs || 30000, started = Date.now();
+  var stack = roots.slice(), visited = 0;
   (function next() {
     if (opts.isCancelled && opts.isCancelled()) return cb(cancelErr());
-    if (!stack.length) return cb(null, { results: found, truncated: truncated, visited: visited });
-    if (found.length >= max || visited >= maxVisit || Date.now() - started > timeMs) { truncated = true; return cb(null, { results: found, truncated: true, visited: visited }); }
+    if (!stack.length) return cb(null, { visited: visited, truncated: false });
+    if (visited >= maxVisit || Date.now() - started > timeMs) return cb(null, { visited: visited, truncated: true });
     var dir = stack.shift();
     fs.readdir(dir, function (err, names) {
       if (err) return setImmediate(next);
@@ -227,14 +221,129 @@ function search(root, q, opts, cb) {
         visited++;
         fs.lstat(full, function (e, st) {
           if (e) return done();
-          var isDir = st.isDirectory();
-          if (match(name) && found.length < max) found.push({ name: name, dir: isDir, size: isDir ? 0 : st.size, mtime: +st.mtime, parent: dir, link: st.isSymbolicLink() || undefined });
-          if (isDir && !NO_WALK[full]) stack.push(full);
+          if (onEntry(full, st, name) === false) return done();
+          if (st.isDirectory() && !NO_WALK[full] && name !== '.pouch-trash') stack.push(full);
           done();
         });
       }, function () { setImmediate(next); });
     });
   })();
+}
+
+// Name search below root. Matches folders and files whose name contains every word of q (case-insensitive).
+// opts.kind: only files of one kind (a RegExp on the name), used for the media categories.
+function search(root, q, opts, cb) {
+  opts = opts || {};
+  var words = String(q || '').toLowerCase().split(/\s+/).filter(function (w) { return w; });
+  var max = opts.max || 500, found = [], kind = opts.kind || null;
+  if (!words.length && !kind) return setTimeout(function () { cb(null, { results: [], truncated: false }); }, 0);
+  function match(name) {
+    var n = name.toLowerCase();
+    for (var i = 0; i < words.length; i++) if (n.indexOf(words[i]) < 0) return false;
+    return true;
+  }
+  var full = false;
+  walk([root], { maxVisit: opts.maxVisit || 60000, timeMs: opts.timeMs || 20000, isCancelled: opts.isCancelled }, function (p, st, name) {
+    if (found.length >= max) { full = true; return false; }
+    var isDir = st.isDirectory();
+    if (kind && (isDir || !kind.test(name))) return;
+    if (!match(name)) return;
+    found.push({ name: name, dir: isDir, size: isDir ? 0 : st.size, mtime: +st.mtime, parent: path.dirname(p), link: st.isSymbolicLink() || undefined });
+  }, function (err, res) {
+    if (err) return cb(err);
+    cb(null, { results: found, truncated: res.truncated || full, visited: res.visited });
+  });
+}
+
+// The biggest files below root (storage clean-up).
+function largest(root, opts, cb) {
+  opts = opts || {};
+  var keep = opts.max || 100, top = [];
+  walk([root], { maxVisit: opts.maxVisit || 150000, timeMs: opts.timeMs || 40000, isCancelled: opts.isCancelled }, function (p, st, name) {
+    if (!st.isFile()) return;
+    if (top.length >= keep && st.size <= top[top.length - 1].size) return;
+    top.push({ name: name, dir: false, size: st.size, mtime: +st.mtime, parent: path.dirname(p) });
+    top.sort(function (a, b) { return b.size - a.size; });
+    if (top.length > keep) top.pop();
+  }, function (err, res) {
+    if (err) return cb(err);
+    cb(null, { results: top, truncated: res.truncated, visited: res.visited });
+  });
+}
+
+// Hashes a file. algos: ['md5', 'sha1', 'sha256']. limit: only the first bytes. onBytes(n) for progress.
+function hashFile(p, algos, limit, onBytes, cb) {
+  var crypto = require('crypto'), hs = algos.map(function (a) { return crypto.createHash(a); });
+  var opts = limit ? { start: 0, end: limit - 1 } : {};
+  var rs = fs.createReadStream(p, opts), done = false;
+  rs.on('data', function (d) { for (var i = 0; i < hs.length; i++) hs[i].update(d); if (onBytes) onBytes(d.length); });
+  rs.on('error', function (e) { if (!done) { done = true; cb(e); } });
+  rs.on('end', function () {
+    if (done) return; done = true;
+    var out = {};
+    for (var i = 0; i < algos.length; i++) out[algos[i]] = hs[i].digest('hex');
+    cb(null, out);
+  });
+  return { cancel: function () { if (!done) { done = true; try { rs.destroy(); } catch (e) {} cb(cancelErr()); } } };
+}
+
+// Duplicate files below root: same size, then same hash of the first 64 KB, then same SHA-1 of the whole file.
+// ctx: isCancelled, onPhase(text, pct), handle setter. Limits keep it gentle on a TV.
+function duplicates(root, ctx, cb) {
+  var bySize = {}, files = 0;
+  ctx.onPhase('scan', 0);
+  walk([root], { maxVisit: 150000, timeMs: 60000, isCancelled: ctx.isCancelled }, function (p, st, name) {
+    if (!st.isFile() || st.size < 1) return;
+    files++;
+    (bySize[st.size] = bySize[st.size] || []).push({ name: name, parent: path.dirname(p), size: st.size, mtime: +st.mtime, full: p });
+  }, function (err, scan) {
+    if (err) return cb(err);
+    var groups = [];
+    for (var k in bySize) if (bySize.hasOwnProperty(k) && bySize[k].length > 1) groups.push(bySize[k]);
+    groups.sort(function (a, b) { return b[0].size - a[0].size; });
+    var candidates = [];
+    groups.forEach(function (g) { g.forEach(function (f) { candidates.push(f); }); });
+    var budget = 4 * 1024 * 1024 * 1024, used = 0, idx = 0;
+    // Pass 1: hash of the first 64 KB.
+    (function quick(e) {
+      if (e) return cb(e);
+      if (ctx.isCancelled()) return cb(cancelErr());
+      if (idx >= candidates.length) return full();
+      var f = candidates[idx++];
+      ctx.onPhase('quick', Math.floor(idx * 50 / Math.max(1, candidates.length)));
+      ctx.handle = hashFile(f.full, ['md5'], 65536, null, function (he, h) { ctx.handle = null; f.quick = he ? null : h.md5; setImmediate(quick); });
+    })();
+    function full() {
+      var sets = {};
+      candidates.forEach(function (f) { if (f.quick) (sets[f.size + ':' + f.quick] = sets[f.size + ':' + f.quick] || []).push(f); });
+      var list = [];
+      for (var k2 in sets) if (sets.hasOwnProperty(k2) && sets[k2].length > 1) list.push(sets[k2]);
+      var flat = [], j = 0;
+      list.forEach(function (g) { g.forEach(function (f) { if (f.size > 65536) flat.push(f); else f.sum = f.quick; }); });
+      (function deep() {
+        if (ctx.isCancelled()) return cb(cancelErr());
+        if (j >= flat.length || used > budget) return finish(list);
+        var f = flat[j++];
+        used += f.size;
+        ctx.onPhase('full', 50 + Math.floor(j * 49 / Math.max(1, flat.length)));
+        ctx.handle = hashFile(f.full, ['sha1'], 0, null, function (he, h) { ctx.handle = null; f.sum = he ? null : h.sha1; setImmediate(deep); });
+      })();
+    }
+    function finish(list) {
+      var out = [], wasted = 0;
+      list.forEach(function (g) {
+        var bySum = {};
+        g.forEach(function (f) { if (f.sum) (bySum[f.sum] = bySum[f.sum] || []).push(f); });
+        for (var s in bySum) if (bySum.hasOwnProperty(s) && bySum[s].length > 1) {
+          var items = bySum[s].map(function (f) { return { name: f.name, parent: f.parent, size: f.size, mtime: f.mtime }; });
+          out.push({ size: items[0].size, items: items });
+          wasted += items[0].size * (items.length - 1);
+        }
+      });
+      out.sort(function (a, b) { return b.size * b.items.length - a.size * a.items.length; });
+      cb(null, { groups: out.slice(0, 200), wasted: wasted, files: files, truncated: scan.truncated || used > budget || out.length > 200 });
+    }
+  });
 }
 
 module.exports = {
@@ -246,6 +355,10 @@ module.exports = {
   removeTree: removeTree,
   mkdirp: mkdirp,
   search: search,
+  walk: walk,
+  largest: largest,
+  hashFile: hashFile,
+  duplicates: duplicates,
   isProtected: isProtected,
   exists: exists,
   each: each

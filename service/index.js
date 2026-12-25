@@ -1,6 +1,7 @@
-// Pouch JS service (com.tk.pouch.service): file access, archives (through the bundled 7-Zip),
-// background tasks and the local file server for the viewers.
-// Plain ES5 for Node.js 0.12 (webOS 3) and later.
+// Pouch JS service (com.tk.pouch.service): file access, archives (through the bundled 7-Zip), the recycle bin,
+// background tasks, Wi-Fi transfer and the local file server for the viewers.
+// Plain ES5 for Node.js 0.10 (webOS 1) and later.
+// Method names: never "info" or "quit". webos-service registers those itself and keeps its own handler.
 'use strict';
 var fs = require('fs');
 var path = require('path');
@@ -8,11 +9,14 @@ var spawn = require('child_process').spawn;
 var Service = require('webos-service');
 var S = require('./sevenzip');
 var F = require('./fsops');
+var Trash = require('./trash');
+var media = require('./media');
 var Archives = require('./archives').Archives;
 var Tasks = require('./tasks').Tasks;
 var FileServer = require('./fileserver').FileServer;
+var Share = require('./share').Share;
 
-var VERSION = '0.1.1';
+var VERSION = '0.2.0';
 var service = new Service('com.tk.pouch.service');
 var LOG_FILE = '/tmp/pouch.log';
 
@@ -23,25 +27,30 @@ function log(msg) {
 try { var ls = fs.statSync(LOG_FILE); if (ls.size > 512 * 1024) fs.writeFileSync(LOG_FILE, ''); } catch (e) {}
 
 var uid = typeof process.getuid === 'function' ? process.getuid() : -1;
+// 32-bit ARM first (every webOS TV runs 32-bit programs), then 64-bit ARM for a TV without 32-bit support.
 var seven = new S.SevenZip({
   log: log,
-  candidates: [path.join(__dirname, 'bin', '7zz')].concat(process.env.POUCH_7ZZ ? [process.env.POUCH_7ZZ] : []),
+  candidates: [path.join(__dirname, 'bin', '7zz'), path.join(__dirname, 'bin', '7zz-arm64')].concat(process.env.POUCH_7ZZ ? [process.env.POUCH_7ZZ] : []),
   copyDirs: ['/media/developer/temp/pouch', '/tmp/pouch-bin'],
   threads: 2
 });
+if (process.env.POUCH_7ZZ) seven.candidates = [process.env.POUCH_7ZZ];
 var sevenState = { ok: false, error: '', version: '' };
 var sevenReady = [];
 seven.init(function (err, bin) {
   sevenState.ok = !err; sevenState.error = err ? err.message : ''; sevenState.version = seven.version;
-  log('node ' + process.version + ', uid ' + uid + ', 7-Zip ' + (err ? 'missing: ' + err.message : seven.version + ' at ' + bin));
+  log('node ' + process.version + ' ' + process.arch + ', uid ' + uid + ', 7-Zip ' + (err ? 'missing: ' + err.message : seven.version + ' at ' + bin));
   var w = sevenReady; sevenReady = null; w.forEach(function (f) { f(); });
 });
 function whenSeven(fn) { if (sevenReady) sevenReady.push(fn); else fn(); }
 
+var placesCache = [];
 var archives = new Archives({ seven: seven, log: log });
 var subscribers = [];
-var tasks = new Tasks({ seven: seven, archives: archives, log: log, onChange: function () { pushTasks(); keepAliveCheck(); } });
+var tasks = new Tasks({ seven: seven, archives: archives, log: log, trashRoot: trashRoot, install: installIpk,
+  onChange: function () { pushAll(); keepAliveCheck(); } });
 var files = new FileServer({ log: log });
+var share = new Share({ log: log, onChange: function () { pushAll(); } });
 
 function merge(a, b) { for (var k in b) if (b.hasOwnProperty(k)) a[k] = b[k]; return a; }
 function ok(message, payload) { message.respond(merge({ returnValue: true }, payload || {})); }
@@ -53,9 +62,14 @@ function absPath(p) {
   return path.resolve(p);
 }
 function codeErr(msg, code) { var e = new Error(msg); e.code = code; return e; }
+function register(name, fn, cancel) {
+  service.register(name, function (message) {
+    try { fn(message); } catch (e) { log(name + ': ' + ((e && e.stack) || e)); fail(message, e); }
+  }, cancel);
+}
 
 // ---------- keep the service alive while the app is open or a task runs ----------
-var keepAlive = null, keepAliveBusy = false;
+var keepAlive = null, keepAliveBusy = false, shareIdle = null;
 function keepAliveCheck() {
   var need = subscribers.length > 0 || tasks.busy();
   if (need && !keepAlive && !keepAliveBusy) {
@@ -64,44 +78,44 @@ function keepAliveCheck() {
   } else if (!need && keepAlive) {
     try { service.activityManager.complete(keepAlive, function () {}); } catch (e) {}
     keepAlive = null;
-
   }
+  // Wi-Fi transfer goes off two minutes after Pouch closes.
+  clearTimeout(shareIdle);
+  if (!subscribers.length && share.server) shareIdle = setTimeout(function () { if (!subscribers.length) share.stop(); }, 120000);
 }
 
-function pushTasks() {
-  var view = tasks.view();
+function pushAll() {
+  var payload = { returnValue: true, subscribed: true, tasks: tasks.view(), share: share.state() };
   for (var i = 0; i < subscribers.length; i++) {
-    try { subscribers[i].respond({ returnValue: true, subscribed: true, tasks: view }); } catch (e) { log('push: ' + e.message); }
+    try { subscribers[i].respond(payload); } catch (e) { log('push: ' + e.message); }
   }
 }
 
 // ---------- methods ----------
-// Not "info" or "quit": webos-service registers those itself, and a later register() with the same name
-// keeps the built-in handler (Pouch 0.1.0 hung on "Loading" because "info" answered with the method list).
-service.register('status', function (message) {
+register('status', function (message) {
   whenSeven(function () {
     files.start(function () {
-      ok(message, { version: VERSION, node: process.version, uid: uid, root: uid === 0, sevenZip: sevenState,
-        http: { port: files.port, token: files.token }, protectedNote: 'system folders cannot be deleted or moved' });
+      ok(message, { version: VERSION, node: process.version, arch: process.arch, uid: uid, root: uid === 0, sevenZip: sevenState,
+        http: { file: files.base('f'), thumb: files.base('t'), vtt: files.base('v') } });
     });
   });
 });
 
-// Task list as a subscription; the app keeps this open, which also keeps the service running.
-service.register('tasks', function (message) {
+// Tasks and Wi-Fi transfer state as a subscription; the app keeps this open, which also keeps the service running.
+register('watch', function (message) {
   if (message.isSubscription) subscribers.push(message);
   keepAliveCheck();
-  ok(message, { subscribed: !!message.isSubscription, tasks: tasks.view() });
+  ok(message, { subscribed: !!message.isSubscription, tasks: tasks.view(), share: share.state() });
 }, function (message) {
   subscribers = subscribers.filter(function (m) { return m !== message; });
   keepAliveCheck();
 });
 
-service.register('places', function (message) {
-  findPlaces(function (list) { ok(message, { places: list, root: uid === 0 }); });
+register('places', function (message) {
+  findPlaces(function (list) { placesCache = list; ok(message, { places: list, root: uid === 0 }); });
 });
 
-service.register('list', function (message) {
+register('list', function (message) {
   var p = message.payload || {}, dir = absPath(p.path);
   if (!dir) return fail(message, codeErr('bad path', 'BAD_PATH'));
   if (p.archive) {
@@ -118,7 +132,16 @@ service.register('list', function (message) {
   });
 });
 
-service.register('stat', function (message) {
+// How many items each folder holds (for the visible rows only).
+register('counts', function (message) {
+  var paths = ((message.payload || {}).paths || []).slice(0, 40).map(absPath).filter(function (x) { return x; });
+  var out = {};
+  F.each(paths, 6, function (p, done) {
+    fs.readdir(p, function (e, names) { if (!e) out[p] = names.filter(function (n) { return n !== Trash.DIR; }).length; done(); });
+  }, function () { ok(message, { counts: out }); });
+});
+
+register('stat', function (message) {
   var p = message.payload || {}, target = absPath(p.path);
   if (!target) return fail(message, codeErr('bad path', 'BAD_PATH'));
   if (p.archive) {
@@ -145,24 +168,26 @@ service.register('stat', function (message) {
   });
 });
 
-service.register('mkdir', function (message) {
+register('mkdir', function (message) {
   var p = message.payload || {}, dir = absPath(p.dir), name = cleanName(p.name);
   if (!dir || !name) return fail(message, codeErr('bad name', 'BAD_NAME'));
   var target = path.join(dir, name);
-  fs.mkdir(target, 493, function (err) {
+  if (F.exists(target)) return fail(message, codeErr('name in use', 'EEXIST'));
+  var make = p.file ? function (cb) { fs.writeFile(target, '', cb); } : function (cb) { fs.mkdir(target, 493, cb); };
+  make(function (err) {
     if (err) return fail(message, err);
     archives.forgetUnder(dir);
     ok(message, { path: target });
   });
 });
 
-service.register('rename', function (message) {
+register('rename', function (message) {
   var p = message.payload || {}, src = absPath(p.path), name = cleanName(p.name);
   if (!src || !name) return fail(message, codeErr('bad name', 'BAD_NAME'));
   if (F.isProtected(src)) return fail(message, codeErr('protected', 'PROTECTED'));
   var target = path.join(path.dirname(src), name);
   if (target === src) return ok(message, { path: src });
-  if (F.exists(target)) return fail(message, codeErr('name in use', 'EEXIST'));
+  if (F.exists(target) && target.toLowerCase() !== src.toLowerCase()) return fail(message, codeErr('name in use', 'EEXIST'));
   fs.rename(src, target, function (err) {
     if (err) return fail(message, err);
     archives.forgetUnder(path.dirname(src));
@@ -170,7 +195,47 @@ service.register('rename', function (message) {
   });
 });
 
-service.register('task', function (message) {
+// Which of these names already exist in dest (to ask before pasting or extracting).
+register('conflicts', function (message) {
+  var p = message.payload || {}, dest = absPath(p.dest);
+  if (!dest) return fail(message, codeErr('bad path', 'BAD_PATH'));
+  var names = (p.names || []).map(String).filter(function (n) { return n && n.indexOf('/') < 0; });
+  ok(message, { existing: names.filter(function (n) { return F.exists(path.join(dest, n)); }) });
+});
+
+// Text editor: read up to 512 KB as text, and save it back (through a temporary file, so a failed save keeps the old one).
+var TEXT_MAX = 512 * 1024;
+register('readText', function (message) {
+  var target = absPath((message.payload || {}).path);
+  if (!target) return fail(message, codeErr('bad path', 'BAD_PATH'));
+  fs.stat(target, function (err, st) {
+    if (err) return fail(message, err);
+    if (!st.isFile()) return fail(message, codeErr('not a file', 'IS_DIR'));
+    if (st.size > TEXT_MAX) return fail(message, codeErr('too large to edit', 'TOO_LARGE'), { max: TEXT_MAX });
+    fs.readFile(target, function (re, buf) {
+      if (re) return fail(message, re);
+      for (var i = 0; i < Math.min(buf.length, 8000); i++) if (buf[i] === 0) return fail(message, codeErr('not a text file', 'BINARY'));
+      var utf8 = buf.toString('utf8');
+      ok(message, { text: media.decodeText(buf), size: st.size, mtime: +st.mtime, utf8: utf8.indexOf('\uFFFD') < 0 });
+    });
+  });
+});
+register('writeText', function (message) {
+  var p = message.payload || {}, target = absPath(p.path);
+  if (!target || typeof p.text !== 'string') return fail(message, codeErr('bad request', 'BAD_PATH'));
+  if (F.isProtected(target)) return fail(message, codeErr('protected', 'PROTECTED'));
+  var tmp = target + '.pouch-save', mode = 420;
+  try { mode = fs.statSync(target).mode & 4095; } catch (e) {}
+  fs.writeFile(tmp, p.text, { encoding: 'utf8', mode: mode }, function (we) {
+    if (we) { fs.unlink(tmp, function () {}); return fail(message, we); }
+    fs.rename(tmp, target, function (re) {
+      if (re) { fs.unlink(tmp, function () {}); return fail(message, re); }
+      ok(message, { path: target, size: Buffer.byteLength(p.text, 'utf8') });
+    });
+  });
+});
+
+register('task', function (message) {
   var p = message.payload || {};
   whenSeven(function () {
     if ((p.type === 'extract' || p.type === 'compress') && !sevenState.ok) return fail(message, codeErr('7-Zip is not available: ' + sevenState.error, 'NO_7ZIP'));
@@ -181,35 +246,61 @@ service.register('task', function (message) {
   });
 });
 
-service.register('cancel', function (message) {
-  ok(message, { cancelled: tasks.cancel((message.payload || {}).id) });
-});
+register('cancel', function (message) { ok(message, { cancelled: tasks.cancel((message.payload || {}).id) }); });
+register('clearTasks', function (message) { tasks.clearFinished(); ok(message, {}); });
 
-service.register('clearTasks', function (message) {
-  tasks.clearFinished();
-  ok(message, {});
-});
-
-// One search at a time; a new one stops the old.
+// One search at a time; a new one stops the old. kind: images, videos, music, documents, archives, apps.
+var KIND = {
+  images: /\.(jpe?g|png|gif|webp|bmp|heic)$/i, videos: /\.(mp4|m4v|mov|mkv|webm|avi|ts|m2ts|mpe?g|wmv|flv|3gp)$/i,
+  music: /\.(mp3|m4a|aac|wav|ogg|oga|opus|flac|wma)$/i, documents: /\.(pdf|txt|md|docx?|xlsx?|pptx?|odt|ods|odp|rtf|csv|epub)$/i,
+  archives: /\.(zip|7z|rar|tar|tgz|gz|bz2|tbz2|xz|txz|zst|iso)$/i, apps: /\.ipk$/i
+};
 var searchState = { id: 0 };
-service.register('search', function (message) {
+register('search', function (message) {
   var p = message.payload || {}, root = absPath(p.path);
   if (!root) return fail(message, codeErr('bad path', 'BAD_PATH'));
   var id = ++searchState.id;
-  F.search(root, p.q, { max: 400, timeMs: 20000, isCancelled: function () { return id !== searchState.id; } }, function (err, res) {
+  F.search(root, p.q, { max: 400, timeMs: 20000, kind: KIND[p.kind] || null, isCancelled: function () { return id !== searchState.id; } }, function (err, res) {
     if (err) return fail(message, err);
-    ok(message, { path: root, q: p.q, results: res.results, truncated: res.truncated });
+    ok(message, { path: root, q: p.q, kind: p.kind || '', results: res.results, truncated: res.truncated });
   });
 });
 
+// Recycle bin of every drive that has one.
+register('trashList', function (message) {
+  var roots = placesCache.filter(function (pl) { return pl.trash; }).map(function (pl) { return pl.path; });
+  var out = [];
+  F.each(roots, 2, function (root, done) {
+    Trash.list(root, function (e, items) { items.forEach(function (it) { it.root = root; out.push(it); }); done(); });
+  }, function () {
+    out.sort(function (a, b) { return b.deleted - a.deleted; });
+    ok(message, { items: out });
+  });
+});
+
+register('shareStart', function (message) {
+  var root = absPath((message.payload || {}).path);
+  if (!root) return fail(message, codeErr('bad path', 'BAD_PATH'));
+  share.start(root, function (err, state) {
+    if (err) return fail(message, err);
+    lunaCall('luna://com.palm.connectionmanager/getStatus', {}, function (r) {
+      var ip = ipOf(r);
+      if (ip && state.ips.indexOf(ip) < 0) state.ips.unshift(ip);
+      ok(message, { share: state });
+    });
+  });
+});
+register('shareStop', function (message) { share.stop(); ok(message, { share: share.state() }); });
+
 // Viewer URL for a file. For an archive entry, the entry is extracted to a small preview folder first.
+// Videos also get the address of same-name subtitles (.srt or .vtt) next to them.
 var PREVIEW_DIRS = [{ dir: '/media/developer/temp/pouch-preview', max: 512 * 1024 * 1024 }, { dir: '/tmp/pouch-preview', max: 48 * 1024 * 1024 }];
 var previewSeq = 0;
-service.register('preview', function (message) {
+register('preview', function (message) {
   var p = message.payload || {}, target = absPath(p.path);
   if (!target) return fail(message, codeErr('bad path', 'BAD_PATH'));
   files.start(function () {
-    if (!p.archive) return ok(message, { url: files.urlFor(target), path: target });
+    if (!p.archive) return ok(message, { url: files.urlFor(target), path: target, subtitles: subtitlesFor(target) });
     whenSeven(function () {
       archives.stat(target, p.inner || '', p.password || '', function (err, st) {
         if (err) return fail(message, err);
@@ -224,7 +315,6 @@ service.register('preview', function (message) {
         }
         if (!spot) return fail(message, codeErr('no preview folder', 'NO_SPACE'));
         if (st.size > spot.max) return fail(message, codeErr('too large to preview', 'TOO_LARGE'), { max: spot.max });
-        // Keep only the newest previews.
         try {
           var old = fs.readdirSync(spot.dir).sort(function (a, b) { return (+a) - (+b); });
           old.slice(0, Math.max(0, old.length - 2)).forEach(function (d) { F.removeTree(path.join(spot.dir, d), null, function () {}); });
@@ -243,9 +333,22 @@ service.register('preview', function (message) {
   });
 });
 
-service.register('log', function (message) {
+function subtitlesFor(video) {
+  var dir = path.dirname(video), stem = path.basename(video).replace(/\.[^.]+$/, '').toLowerCase(), out = [];
+  try {
+    fs.readdirSync(dir).forEach(function (n) {
+      var m = /^(.*)\.(srt|vtt)$/i.exec(n);
+      if (!m) return;
+      var s = m[1].toLowerCase();
+      if (s === stem || s.indexOf(stem + '.') === 0) out.push({ name: n, label: s === stem ? 'Subtitles' : m[1].slice(stem.length + 1), url: files.urlFor(path.join(dir, n), 'v') });
+    });
+  } catch (e) {}
+  return out.slice(0, 8);
+}
+
+register('log', function (message) {
   var text = '';
-  try { text = fs.readFileSync(LOG_FILE, 'utf8').split('\n').slice(-120).join('\n'); } catch (e) {}
+  try { text = fs.readFileSync(LOG_FILE, 'utf8').split('\n').slice(-150).join('\n'); } catch (e) {}
   ok(message, { log: text, file: LOG_FILE });
 });
 
@@ -261,7 +364,7 @@ function cleanName(n) {
   return s;
 }
 
-// ---------- places: USB drives, internal storage, the whole file system ----------
+// ---------- Luna ----------
 function lunaCall(uri, params, cb) {
   var done = false;
   var t = setTimeout(function () { if (!done) { done = true; cb({ returnValue: false, errorText: 'timeout' }); } }, 3000);
@@ -269,7 +372,42 @@ function lunaCall(uri, params, cb) {
     service.call(uri, params || {}, function (m) { if (done) return; done = true; clearTimeout(t); cb((m && m.payload) || {}); });
   } catch (e) { if (!done) { done = true; clearTimeout(t); cb({ returnValue: false, errorText: e.message }); } }
 }
+function ipOf(status) {
+  var list = [status && status.wired, status && status.wifi];
+  for (var i = 0; i < list.length; i++) if (list[i] && list[i].state === 'connected' && list[i].ipAddress) return list[i].ipAddress;
+  return '';
+}
 
+// Installs an .ipk the way Homebrew Channel and LG's tools do (works in Developer Mode and on rooted TVs).
+function installIpk(file, onStatus, cb) {
+  var done = false, sub = null;
+  var timer = setTimeout(function () { finish(codeErr('the TV did not finish the install in 5 minutes', 'TIMEOUT')); }, 300000);
+  function finish(err, res) {
+    if (done) return; done = true; clearTimeout(timer);
+    if (sub) { try { sub.cancel(); } catch (e) {} }
+    cb(err, res);
+  }
+  function onPayload(pl) {
+    pl = pl || {};
+    if (pl.returnValue === false) return finish(codeErr(pl.errorText || 'install refused', 'INSTALL_FAILED'));
+    var d = pl.details || {}, state = String(d.state || pl.state || '');
+    if (state) onStatus(state);
+    if (/install failed|fail/i.test(state) || d.errorCode) return finish(codeErr(d.reason || d.errorText || state || 'install failed', 'INSTALL_FAILED'));
+    if (/^installed$/i.test(state)) finish(null, { installed: file });
+  }
+  var params = { id: 'com.ares.defaultName', ipkUrl: file, subscribe: true };
+  try {
+    if (typeof service.subscribe === 'function') {
+      sub = service.subscribe('luna://com.webos.appInstallService/dev/install', params);
+      sub.on('response', function (m) { onPayload(m && m.payload); });
+      sub.on('cancel', function () { finish(codeErr('install cancelled by the TV', 'INSTALL_FAILED')); });
+    } else {
+      service.call('luna://com.webos.appInstallService/dev/install', params, function (m) { onPayload(m && m.payload); });
+    }
+  } catch (e) { finish(e); }
+}
+
+// ---------- places: USB drives, internal storage, the whole file system ----------
 function isDir(p) { try { return fs.statSync(p).isDirectory(); } catch (e) { return false; } }
 function subdirs(p) { try { return fs.readdirSync(p).map(function (n) { return path.join(p, n); }).filter(isDir); } catch (e) { return []; } }
 
@@ -306,10 +444,12 @@ function findPlaces(cb) {
       if (typeof mount === 'string' && label) labels[mount] = String(label);
       for (var k in o) if (o.hasOwnProperty(k) && typeof o[k] === 'object') walk(o[k], depth + 1);
     })(r, 0);
-    var list = usb.map(function (d, i) { return { kind: 'usb', path: d, label: labels[d] || ('USB ' + (i + 1)), sub: d }; });
-    if (isDir('/media/internal')) list.push({ kind: 'internal', path: '/media/internal', label: 'internal', sub: '/media/internal' });
-    if (isDir('/media/developer')) list.push({ kind: 'developer', path: '/media/developer', label: 'developer', sub: '/media/developer' });
-    list.push({ kind: 'root', path: '/', label: 'root', sub: '/' });
+    // POUCH_TEST_PLACE: a folder to show as a USB drive, for the tests and the desktop preview only.
+    if (process.env.POUCH_TEST_PLACE) usb.unshift(process.env.POUCH_TEST_PLACE);
+    var list = usb.map(function (d, i) { return { kind: 'usb', path: d, label: labels[d] || ('USB ' + (i + 1)), trash: true }; });
+    if (isDir('/media/internal')) list.push({ kind: 'internal', path: '/media/internal', label: 'TV storage', trash: true });
+    if (isDir('/media/developer')) list.push({ kind: 'developer', path: '/media/developer', label: 'Developer storage', trash: true });
+    list.push({ kind: 'root', path: '/', label: 'Whole system', trash: false });
     F.each(list, 3, function (pl, done) {
       if (pl.kind === 'root') return done();
       df(pl.path, function (d) { if (d) { pl.free = d.free; pl.total = d.total; } done(); });
@@ -317,7 +457,18 @@ function findPlaces(cb) {
   });
 }
 
+// The recycle bin root for an item: the drive (place) it is on, if that drive has one.
+function trashRoot(item) {
+  var best = null;
+  placesCache.forEach(function (pl) {
+    if (!pl.trash) return;
+    if (item !== pl.path && item.indexOf(pl.path + '/') === 0 && (!best || pl.path.length > best.length)) best = pl.path;
+  });
+  return best;
+}
+
 // A crash in one request should not take the whole service down without a trace.
 process.on('uncaughtException', function (e) { log('uncaught: ' + ((e && e.stack) || e)); });
 
+findPlaces(function (list) { placesCache = list; });
 log('service up ' + VERSION);

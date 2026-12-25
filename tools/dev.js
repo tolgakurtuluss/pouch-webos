@@ -1,4 +1,4 @@
-// Desktop preview: runs the real service on this computer and serves the TV app at http://127.0.0.1:8899/
+// Desktop preview: runs the real service on this computer and serves the TV app at http://127.0.0.1:8890/
 // with a stand-in for webOS's PalmServiceBridge. Not part of the .ipk.
 // Usage: POUCH_7ZZ=/path/to/x86-64/7zz node tools/dev.js [folder to show as a USB drive]
 'use strict';
@@ -71,11 +71,11 @@ http.createServer(function (req, res) {
   if (file.indexOf(path.join(root, 'app')) !== 0) { res.statusCode = 403; return res.end(); }
   fs.readFile(file, function (err, data) {
     if (err) { res.statusCode = 404; return res.end(); }
-    if (/index\.html$/.test(file)) data = String(data).replace('<script src="i18n.js">', '<script>' + shim + '</script><script src="i18n.js">');
+    if (/index\.html$/.test(file)) data = String(data).replace('<script src="strings.js">', '<script>' + shim + '</script><script src="strings.js">');
     res.setHeader('Content-Type', /\.html$/.test(file) ? 'text/html' : /\.js$/.test(file) ? 'application/javascript' : /\.png$/.test(file) ? 'image/png' : 'text/plain');
     res.end(data);
   });
-}).listen(8899, '127.0.0.1', function () { console.log('Pouch preview: http://127.0.0.1:8899/'); });
+}).listen(8890, '127.0.0.1', function () { console.log('Pouch preview: http://127.0.0.1:8890/'); });
 
 function flush(c) {
   if (!c.waiter) return;

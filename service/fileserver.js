@@ -8,6 +8,7 @@ var fs = require('fs');
 var path = require('path');
 var url = require('url');
 var crypto = require('crypto');
+var media = require('./media');
 
 var TYPES = {
   jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp', svg: 'image/svg+xml', ico: 'image/x-icon',
@@ -50,8 +51,12 @@ FileServer.prototype.stop = function () {
   if (this.server) { try { this.server.close(); } catch (e) {} this.server = null; this.port = 0; }
 };
 
-FileServer.prototype.urlFor = function (p) {
-  return 'http://127.0.0.1:' + this.port + '/f?t=' + this.token + '&p=' + encodeURIComponent(p);
+FileServer.prototype.urlFor = function (p, kind) {
+  return 'http://127.0.0.1:' + this.port + '/' + (kind || 'f') + '?t=' + this.token + '&p=' + encodeURIComponent(p);
+};
+// Base address for the app to build thumbnail and file links itself (it appends &p=...).
+FileServer.prototype.base = function (kind) {
+  return 'http://127.0.0.1:' + this.port + '/' + (kind || 'f') + '?t=' + this.token;
 };
 
 FileServer.prototype._handle = function (req, res) {
@@ -59,9 +64,31 @@ FileServer.prototype._handle = function (req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Cache-Control', 'no-store');
   if (req.method === 'OPTIONS') { res.setHeader('Access-Control-Allow-Headers', 'Range'); res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD'); res.statusCode = 204; return res.end(); }
-  if (u.pathname !== '/f' || u.query.t !== this.token) { res.statusCode = 403; return res.end('forbidden'); }
+  if (['/f', '/t', '/v'].indexOf(u.pathname) < 0 || u.query.t !== this.token) { res.statusCode = 403; return res.end('forbidden'); }
   var p = String(u.query.p || '');
   if (p.charAt(0) !== '/' || !this.allow(p)) { res.statusCode = 403; return res.end('forbidden'); }
+  // /t: the small thumbnail stored inside a JPEG, or 404 (the app then shows an icon).
+  if (u.pathname === '/t') {
+    return media.exifThumb(p, function (e, thumb) {
+      if (!thumb) { res.statusCode = 404; return res.end(); }
+      res.setHeader('Content-Type', 'image/jpeg');
+      res.setHeader('Content-Length', thumb.length);
+      res.end(thumb);
+    });
+  }
+  // /v: subtitles as WebVTT for the video player's <track>.
+  if (u.pathname === '/v') {
+    return fs.stat(p, function (e, st) {
+      if (e || !st.isFile() || st.size > 4 * 1024 * 1024) { res.statusCode = 404; return res.end(); }
+      fs.readFile(p, function (re, buf) {
+        if (re) { res.statusCode = 404; return res.end(); }
+        var out = new Buffer(media.srtToVtt(media.decodeText(buf)), 'utf8');
+        res.setHeader('Content-Type', 'text/vtt; charset=utf-8');
+        res.setHeader('Content-Length', out.length);
+        res.end(out);
+      });
+    });
+  }
   fs.stat(p, function (err, st) {
     if (err || !st.isFile()) { res.statusCode = 404; return res.end('not found'); }
     var size = st.size, start = 0, end = size - 1;

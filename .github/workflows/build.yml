@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # 7-Zip's 7zz from the official source: a static 32-bit ARM build for the TV and a build for this runner (tests only).
+  # 7-Zip's 7zz from the official source: static 32-bit and 64-bit ARM builds for the TV and a build for this runner (tests only).
   sevenzip:
     runs-on: ubuntu-latest
     steps:
@@ -25,33 +25,40 @@ jobs:
         with:
           path: service/bin
           key: 7zz-${{ hashFiles('tools/build-7zz.sh') }}
-      - name: Install the ARM cross compiler
+      - name: Install the ARM cross compilers
         if: steps.cache.outputs.cache-hit != 'true'
-        run: sudo apt-get update -q && sudo apt-get install -y -q gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf
-      - name: Build 7zz (ARM and host)
+        run: sudo apt-get update -q && sudo apt-get install -y -q gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf gcc-aarch64-linux-gnu g++-aarch64-linux-gnu
+      - name: Build 7zz (32-bit ARM, 64-bit ARM and host)
         if: steps.cache.outputs.cache-hit != 'true'
-        run: sh tools/build-7zz.sh && sh tools/build-7zz.sh host
-      - name: Check the ARM build
-        run: file service/bin/7zz | grep -q 'ARM, EABI5.*statically linked'
+        run: sh tools/build-7zz.sh && sh tools/build-7zz.sh arm64 && sh tools/build-7zz.sh host
+      - name: Check the ARM builds
+        run: |
+          file service/bin/7zz | grep -q 'ARM, EABI5.*statically linked'
+          file service/bin/7zz-arm64 | grep -q 'ARM aarch64.*statically linked'
+      - name: Start the ARM builds under qemu
+        run: |
+          sudo apt-get install -y -q qemu-user
+          qemu-arm service/bin/7zz i | grep -q '7-Zip'
+          qemu-aarch64 service/bin/7zz-arm64 i | grep -q '7-Zip'
       - uses: actions/upload-artifact@v4
         with:
           name: sevenzip
           path: service/bin/
 
-  # The TV runs the service on old Node.js: 0.12 (webOS 3), 8.12 (webOS 4 and 5), 12+ (webOS 6 and later).
+  # The TV runs the service on old Node.js: 0.10 (webOS 1 and 2), 0.12 (webOS 3 and 4), 8.12 (webOS 5 and 6), 12 and later (webOS 22+).
   tests:
     runs-on: ubuntu-latest
     needs: sevenzip
     strategy:
       matrix:
-        node: ['0.12.18', '8.12.0', '20']
+        node: ['0.10.48', '0.12.18', '8.12.0', '12', '20']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: sevenzip
           path: service/bin/
-      - run: chmod +x service/bin/7zz service/bin/7zz-host
+      - run: chmod +x service/bin/7zz service/bin/7zz-arm64 service/bin/7zz-host
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
@@ -69,7 +76,7 @@ jobs:
         with:
           name: sevenzip
           path: service/bin/
-      - run: chmod +x service/bin/7zz service/bin/7zz-host
+      - run: chmod +x service/bin/7zz service/bin/7zz-arm64 service/bin/7zz-host
       - uses: actions/setup-node@v4
         with:
           node-version: 20
@@ -85,6 +92,8 @@ jobs:
           tar tzf data.tar.gz | grep -q 'usr/palm/services/com.tk.pouch.service/index.js'
           tar tzf data.tar.gz | grep -q 'usr/palm/services/com.tk.pouch.service/bin/7zip-License.txt'
           tar tvzf data.tar.gz | grep 'com.tk.pouch.service/bin/7zz$' | grep -q '^-rwx'
+          tar tvzf data.tar.gz | grep 'com.tk.pouch.service/bin/7zz-arm64$' | grep -q '^-rwx'
+          tar tzf data.tar.gz | grep -q 'usr/palm/applications/com.tk.pouch/lib/qrcode.js'
           tar tzf data.tar.gz | grep -q 'usr/palm/packages/com.tk.pouch/packageinfo.json'
           if tar tzf data.tar.gz | grep -q '7zz-host'; then echo "host 7zz found in package" >&2; exit 1; fi
       - uses: actions/upload-artifact@v4
