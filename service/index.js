@@ -12,7 +12,7 @@ var Archives = require('./archives').Archives;
 var Tasks = require('./tasks').Tasks;
 var FileServer = require('./fileserver').FileServer;
 
-var VERSION = '0.1.0';
+var VERSION = '0.1.1';
 var service = new Service('com.tk.pouch.service');
 var LOG_FILE = '/tmp/pouch.log';
 
@@ -76,7 +76,9 @@ function pushTasks() {
 }
 
 // ---------- methods ----------
-service.register('info', function (message) {
+// Not "info" or "quit": webos-service registers those itself, and a later register() with the same name
+// keeps the built-in handler (Pouch 0.1.0 hung on "Loading" because "info" answered with the method list).
+service.register('status', function (message) {
   whenSeven(function () {
     files.start(function () {
       ok(message, { version: VERSION, node: process.version, uid: uid, root: uid === 0, sevenZip: sevenState,
@@ -314,5 +316,8 @@ function findPlaces(cb) {
     }, function () { cb(list); });
   });
 }
+
+// A crash in one request should not take the whole service down without a trace.
+process.on('uncaughtException', function (e) { log('uncaught: ' + ((e && e.stack) || e)); });
 
 log('service up ' + VERSION);

@@ -8,7 +8,7 @@ Pouch lets you browse USB drives and the TV's own storage, open ZIP, 7z and TAR 
 
 It follows the idea of [Fluffy](https://github.com/mlm-games/fluffy), the TV-friendly file manager for Android TV, but it is a new app written from scratch for webOS: a web app for the screen and a small Node.js service that does the file work, with the official 7-Zip program for archives.
 
-> **Status: 0.1.0, first version.** Tested on a computer (service tests on Node.js 0.12, 8.12 and 22, the ARM 7-Zip build under qemu, and a UI walk-through in jsdom). Not tried on a real TV yet: reports are very welcome.
+> **Status: 0.1.0, first version.** Tested on a computer (service tests on Node.js 0.12, 8.12 and 22, the ARM 7-Zip build under qemu, and a UI walk-through in jsdom). 0.1.0 stayed on "Loading" on a real TV; 0.1.1 fixes that. Reports are very welcome.
 
 ## Features
 
@@ -87,7 +87,7 @@ sh tools/build.sh            # checks, tests and dist/com.tk.pouch_<version>_all
 ```
 
 - `node tools/check.js`: every file the TV runs must be plain ES5 (webOS 3 has Chromium 38 and Node.js 0.12), and the versions and IDs must match.
-- `node tools/test.js`: 30 service tests against real archives (also runs on Node.js 0.12 and 8.12).
+- `node tools/test.js`: 31 service tests against real archives (also runs on Node.js 0.12 and 8.12).
 - `node tools/uitest.js`: drives the TV app with remote keys in jsdom against the real service.
 - `node tools/dev.js /some/folder`: desktop preview at `http://127.0.0.1:8899/`, with the folder shown as a USB drive.
 
@@ -98,7 +98,7 @@ GitHub Actions builds 7-Zip, runs the tests on Node.js 0.12, 8.12 and 20, and bu
 ```
 app/       TV app (HTML + ES5): list, menus, dialogs, viewers, keys
 service/   Node.js service com.tk.pouch.service (ES5, no dependencies)
-  index.js       Luna methods: info, places, list, stat, mkdir, rename, task, tasks, cancel, search, preview, log
+  index.js       Luna methods: status, places, list, stat, mkdir, rename, task, tasks, cancel, search, preview, log
   sevenzip.js    runs bin/7zz: list, test, extract, create; parses its output
   archives.js    archive folder trees, kept in memory for the last 3 archives
   tasks.js       copy, move, delete, extract and compress as background tasks

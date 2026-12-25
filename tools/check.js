@@ -40,6 +40,8 @@ var svcId = app.id + '.service';
 if (svcPkg.name !== svcId) errors.push('service/package.json name must be ' + svcId);
 if (svcJson.id !== svcId || svcJson.services[0].name !== svcId) errors.push('service/services.json must use ' + svcId);
 if (read('service/index.js').indexOf("new Service('" + svcId + "')") < 0) errors.push('service/index.js must register ' + svcId);
+// webos-service registers "info" and "quit" itself and keeps its own handler if a service registers them again.
+if (/\.register\(\s*['"](info|quit)['"]/.test(read('service/index.js'))) errors.push('service/index.js must not register "info" or "quit" (webos-service built-ins)');
 if (read('app/app.js').indexOf("luna://" + svcId + "/") < 0) errors.push('app/app.js must call luna://' + svcId + '/');
 
 if (errors.length) { console.error('check failed:\n - ' + errors.join('\n - ')); process.exit(1); }

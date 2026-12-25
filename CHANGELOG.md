@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.1] - 2026-12-25
+
+- Fix: the folder list stayed on "Loading" on the TV. The service method "info" clashed with a method that webos-service registers itself, so the app got the wrong answer and never asked for the folder. The method is now "status".
+- The app now shows an error instead of waiting for ever when the service does not answer (20 seconds for folders, 2 minutes for archives), and shows unexpected errors on screen.
+- The service writes crashes to its log (/tmp/pouch.log).
+- Tests: the stand-in webos-service now has the same built-in "info" and "quit" methods as the real one, and the checks refuse those names.
+
 ## [0.1.0] - 2026-12-23
 
 First version.

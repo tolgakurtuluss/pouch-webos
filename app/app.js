@@ -2,7 +2,7 @@
 // Plain ES5 for Chromium 38 (webOS 3): no let/const, arrows, classes, Promise-only APIs or fetch.
 (function () {
   'use strict';
-  var VERSION = '0.1.0';
+  var VERSION = '0.1.1';
   var SVC = 'luna://com.tk.pouch.service/';
   var K = { OK: 13, BACK: 461, ESC: 27, BKSP: 8, RED: 403, GREEN: 404, YELLOW: 405, BLUE: 406, LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40,
     PGUP: 33, PGDN: 34, CHUP: 427, CHDN: 428, PLAY: 415, PAUSE: 19, PLAYPAUSE: 10252, FF: 417, RW: 412, STOP: 413, INFO: 457 };
@@ -158,11 +158,16 @@
     st.mode = 'dir'; st.search = null;
     st.loc = loc; st.sel = {}; st.loading = true; st.error = '';
     if (!loc.arc) st.place = placeFor(loc.path) || st.place;
-    renderAll();
+    safe(renderAll);
     var params = loc.arc ? { path: loc.arc.file, archive: true, inner: loc.arc.inner || '', password: loc.arc.password || '' } : { path: loc.path };
-    var timer = setTimeout(function () { if (seqNo === go.seq && st.loading) renderList(); }, 300);
+    var timer = setTimeout(function () { if (seqNo === go.seq && st.loading) safe(renderList); }, 300);
+    // No answer at all (service stopped or stuck): say so instead of showing "Loading" for ever.
+    var noAnswer = setTimeout(function () {
+      if (seqNo !== go.seq || !st.loading) return;
+      st.loading = false; st.error = T('noAnswer'); safe(renderAll);
+    }, loc.arc ? 120000 : 20000);
     call('list', params, function (r) {
-      clearTimeout(timer);
+      clearTimeout(timer); clearTimeout(noAnswer);
       if (seqNo !== go.seq) return;
       st.loading = false;
       if (!r.returnValue) {
@@ -239,6 +244,16 @@
 
   // ---------- render ----------
   function renderAll() { renderSide(); renderTop(); renderList(); renderBar(); }
+  // Runs fn and shows any error on screen, so one bad value never leaves the app stuck.
+  function safe(fn) {
+    try { fn(); } catch (e) { showError(e); }
+  }
+  function showError(e) {
+    var msg = (e && e.message) || String(e);
+    try { toast(T('appError', { e: msg }), true); } catch (x) {}
+    try { if (window.console) console.error(e); } catch (x) {}
+  }
+  window.onerror = function (msg, src, line) { showError((msg || 'error') + (line ? ' (' + String(src || '').split('/').pop() + ':' + line + ')' : '')); };
 
   function renderTop() {
     var crumb = '';
@@ -898,10 +913,10 @@
   function start() {
     attachPointer();
     renderAll();
-    call('info', {}, function (r) {
-      if (!r.returnValue) {
-        st.error = 'Pouch service: ' + (r.errorText || 'not running');
-        renderAll();
+    call('status', {}, function (r) {
+      if (!r.returnValue || !r.sevenZip) {
+        st.error = T('noService', { e: r.errorText || r.errorCode || 'no answer' });
+        safe(renderAll);
         return;
       }
       st.info = r;

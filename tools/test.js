@@ -137,12 +137,19 @@ z(['a', '-tbzip2', path.join(tmp, 'plain.tbz2'), path.join(tmp, 'plain.tar'), '-
   fs.writeFileSync(path.join(tmp, 'slip.zip'), Buffer.concat([lh, name, data, ch, name, end]));
 })();
 
-atest('info: 7-Zip runs, file server is up', function (done) {
-  callM('info', {}, function (r) {
+atest('status: 7-Zip runs, file server is up', function (done) {
+  callM('status', {}, function (r) {
     assert.ok(r.returnValue, r.errorText);
     assert.ok(r.sevenZip.ok, r.sevenZip.error);
     assert.ok(/^\d+\.\d+$/.test(r.sevenZip.version));
     assert.ok(r.http.port > 0);
+    done();
+  });
+});
+atest('webos-service built-ins (info, quit) are not replaced by Pouch methods', function (done) {
+  callM('info', {}, function (r) {
+    assert.ok(r.commands, 'info should be the built-in method list');
+    assert.ok(r.commands['/status'] && r.commands['/list'], JSON.stringify(r));
     done();
   });
 });

@@ -40,7 +40,10 @@
       keyRed: 'Up', keyGreen: 'Tasks', keyYellow: 'Select', keyBlue: 'Menu',
       aboutText: 'File manager and archive viewer for LG webOS TVs. Archives use 7-Zip {v}. Service on Node.js {node}. {root}',
       rootYes: 'Running as root: the whole system is reachable.', rootNo: 'Running without root: some folders may be closed. On a rooted TV, run elevate-service once (see the README).',
-      viewLog: 'Show service log'
+      viewLog: 'Show service log',
+      noAnswer: 'The Pouch service did not answer. Close Pouch and open it again; if it happens again, the service log (About Pouch) shows why.',
+      noService: 'The Pouch service could not start ({e}). Reinstall Pouch, or restart the TV.',
+      appError: 'Something went wrong: {e}'
     },
     tr: {
       places: 'Konumlar', usb: 'USB bellek', internal: 'TV depolama', developer: 'Geliştirici alanı', root: 'Tüm sistem',
@@ -79,7 +82,10 @@
       keyRed: 'Yukarı', keyGreen: 'Görevler', keyYellow: 'Seç', keyBlue: 'Menü',
       aboutText: 'LG webOS TV’ler için dosya yöneticisi ve arşiv görüntüleyici. Arşivler 7-Zip {v} ile açılır. Servis Node.js {node} üzerinde. {root}',
       rootYes: 'Root olarak çalışıyor: tüm sisteme erişebilir.', rootNo: 'Root olmadan çalışıyor: bazı klasörler kapalı olabilir. Root’lu TV’de elevate-service komutunu bir kez çalıştırın (README’ye bakın).',
-      viewLog: 'Servis günlüğünü göster'
+      viewLog: 'Servis günlüğünü göster',
+      noAnswer: 'Pouch servisi yanıt vermedi. Pouch’u kapatıp yeniden açın; tekrar olursa nedeni servis günlüğünde (Pouch hakkında) görünür.',
+      noService: 'Pouch servisi başlatılamadı ({e}). Pouch’u yeniden kurun ya da TV’yi yeniden başlatın.',
+      appError: 'Bir sorun oluştu: {e}'
     }
   };
   var lang = 'en';
