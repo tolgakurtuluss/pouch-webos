@@ -1,14 +1,17 @@
 // Background tasks for the Pouch service, one at a time (a TV has little CPU to spare), with progress and cancel:
-// copy, move, delete, trash, restore, purge, extract, compress, checksum, largest, duplicates, install.
+// copy, move, delete, trash, restore, purge, extract, compress, checksum, largest, duplicates, install, and copying to,
+// from and deleting on network servers (netget, netput, netdelete).
 // Plain ES5 for Node.js 0.10 (webOS 1) and later.
 'use strict';
 var fs = require('fs');
 var path = require('path');
 var F = require('./fsops');
+var N = require('./netfs');
 var Trash = require('./trash');
 
 var KEEP_DONE = 30;
-var TYPES = ['copy', 'move', 'delete', 'trash', 'restore', 'purge', 'extract', 'compress', 'checksum', 'largest', 'duplicates', 'install'];
+var TYPES = ['copy', 'move', 'delete', 'trash', 'restore', 'purge', 'extract', 'compress', 'checksum', 'largest', 'duplicates', 'install',
+  'netget', 'netput', 'netdelete'];
 var CONFLICT = ['rename', 'overwrite', 'skip'];
 
 function Tasks(opts) {
@@ -18,6 +21,7 @@ function Tasks(opts) {
   this.onChange = opts.onChange || function () {};
   this.trashRoot = opts.trashRoot || function () { return null; };
   this.install = opts.install || null;
+  this.net = opts.net || null;
   this.list = [];
   this.nextId = 1;
   this.running = null;
@@ -50,11 +54,13 @@ Tasks.prototype.add = function (p) {
   if (type === 'extract') names = p.entries && p.entries.length ? p.entries : [p.archive];
   else if (type === 'restore' || type === 'purge') names = p.names || p.ids || [];
   else if (type === 'largest' || type === 'duplicates') names = [p.root];
+  else if (type === 'netget' || type === 'netdelete') names = (p.paths || []).map(N.base);
   else names = items;
   var t = { id: this.nextId++, type: type, p: p, state: 'queued', pct: 0, cur: '', phase: '', done: 0, total: 0,
     names: names.slice(0, 3).map(function (x) { return path.basename(String(x)) || String(x); }),
-    count: type === 'extract' ? (p.entries || []).length : type === 'restore' || type === 'purge' ? (p.ids || []).length : items.length,
-    dest: p.dest || p.root || '', started: 0, ended: 0, cancelled: false };
+    count: type === 'extract' ? (p.entries || []).length : type === 'restore' || type === 'purge' ? (p.ids || []).length :
+      type === 'netget' || type === 'netdelete' ? (p.paths || []).length : items.length,
+    dest: type === 'netput' ? netLabel(this.net, p.net, p.dir) : p.dest || p.root || '', started: 0, ended: 0, cancelled: false };
   this.list.push(t);
   this._trim();
   this._changed(true);
@@ -67,6 +73,14 @@ function abs(x) { return typeof x === 'string' && x.charAt(0) === '/' && x.index
 function check(type, p, items) {
   if (TYPES.indexOf(type) < 0) return 'unknown task';
   if (p.onConflict && CONFLICT.indexOf(p.onConflict) < 0) return 'bad conflict choice';
+  if (type === 'netget' || type === 'netput' || type === 'netdelete') {
+    if (typeof p.net !== 'string' || !p.net) return 'bad server';
+    if (type === 'netput') { if (!items.length || !items.every(abs)) return 'bad path'; if (!N.goodPath(p.dir) || !p.dir) return 'bad destination'; }
+    else if (!(p.paths || []).length || !(p.paths || []).every(function (x) { return N.goodPath(x) && x && x !== '/'; })) return 'bad path';
+    if (type === 'netget' && !abs(p.dest)) return 'bad destination';
+    if (type === 'netput' && p.move && items.some(F.isProtected)) return 'protected';
+    return '';
+  }
   if (['copy', 'move', 'delete', 'trash', 'compress', 'checksum', 'install'].indexOf(type) >= 0) {
     if (!items.length) return 'nothing selected';
     if (!items.every(abs)) return 'bad path';
@@ -376,6 +390,105 @@ Tasks.prototype._install = function (t, cb) {
   var self = this;
   if (!this.install) return cb(codeErr('installing apps is not available', 'NO_INSTALL'));
   this.install(t.p.items[0], function (status) { t.cur = status; self._changed(); }, function (e, res) { cb(e, res); });
+};
+
+// ---------- network servers ----------
+function netLabel(net, id, dir) {
+  var s = net && net.byId(id);
+  return (s ? (s.name || s.host) : 'server') + (dir ? ' › ' + dir : '');
+}
+
+// Helper request as a promise-free step with cancel through the task.
+function netStep(self, t, op, params, onProgress, cb) {
+  t.handle = self.net.req(op, params, onProgress, function (e, r) { t.handle = null; cb(e, r); });
+}
+
+// Server to TV. p: net (server id), paths (server paths), dest (TV folder), onConflict, move.
+Tasks.prototype._netget = function (t, cb) {
+  var self = this, p = t.p, policy = p.onConflict || 'rename', placed = [], skipped = 0, i = 0, base = 0;
+  if (!this.net) return cb(codeErr('network is not available', 'NO_NET'));
+  fs.stat(p.dest, function (err, st) {
+    if (err || !st.isDirectory()) return cb(codeErr('destination folder not found', 'NO_DEST'));
+    t.phase = 'scan'; self._changed();
+    var total = 0, k = 0;
+    (function measure() {
+      if (t.cancelled) return cb(codeErr('cancelled', 'CANCELLED'));
+      if (k >= p.paths.length) { t.total = total; t.phase = ''; return next(); }
+      netStep(self, t, 'size', { c: p.net, path: p.paths[k++] }, null, function (e, r) { if (e) return cb(e); total += r.size || 0; measure(); });
+    })();
+    function next(e) {
+      if (e) return cb(e);
+      if (t.cancelled) return cb(codeErr('cancelled', 'CANCELLED'));
+      if (i >= p.paths.length) return cb(null, { paths: placed, skipped: skipped });
+      var src = p.paths[i++], name = safeLeaf(N.base(src));
+      placeItem(p.dest, name, policy, function (pe, target) {
+        if (pe) return next(pe);
+        if (!target) { skipped++; return next(); }
+        placed.push(target);
+        netStep(self, t, 'get', { c: p.net, path: src, dest: target }, function (ev) {
+          t.done = base + ev.bytes; t.cur = ev.cur || ''; t.pct = t.total ? Math.min(99, Math.floor(t.done * 100 / t.total)) : 0; self._changed();
+        }, function (ge, r) {
+          if (ge) return next(ge);
+          base += (r && r.bytes) || 0; t.done = base;
+          if (!p.move) return next();
+          netStep(self, t, 'remove', { c: p.net, path: src }, null, function (re) { next(re); });
+        });
+      });
+    }
+  });
+};
+
+// TV to server. p: items (TV paths), net, dir (server folder), onConflict, move.
+Tasks.prototype._netput = function (t, cb) {
+  var self = this, p = t.p, policy = p.onConflict || 'rename', placed = [], skipped = 0, i = 0, base = 0;
+  if (!this.net) return cb(codeErr('network is not available', 'NO_NET'));
+  var ctx = ctxFor(this, t);
+  F.measure(p.items, { isCancelled: ctx.isCancelled }, function (me, m) {
+    if (me) return cb(me);
+    t.total = m.bytes;
+    netStep(self, t, 'list', { c: p.net, path: p.dir }, null, function (le, r) {
+      if (le) return cb(le);
+      var taken = {};
+      (r.entries || []).forEach(function (e) { taken[e.name.toLowerCase()] = true; });
+      (function next(e) {
+        if (e) return cb(e);
+        if (t.cancelled) return cb(codeErr('cancelled', 'CANCELLED'));
+        if (i >= p.items.length) return cb(null, { paths: placed, skipped: skipped, net: p.net, dir: p.dir });
+        var src = p.items[i++], name = path.basename(src), overwrite = false;
+        if (taken[name.toLowerCase()]) {
+          if (policy === 'skip') { skipped++; return next(); }
+          if (policy === 'overwrite') overwrite = true;
+          else name = F.freeNameBy(function (n) { return !!taken[n.toLowerCase()]; }, name);
+        }
+        taken[name.toLowerCase()] = true;
+        var target = N.join(p.dir, name);
+        placed.push(target);
+        netStep(self, t, 'put', { c: p.net, src: src, path: target, overwrite: overwrite }, function (ev) {
+          t.done = base + ev.bytes; t.cur = ev.cur || ''; t.pct = t.total ? Math.min(99, Math.floor(t.done * 100 / t.total)) : 0; self._changed();
+        }, function (pe, res) {
+          if (pe) return next(pe);
+          base += (res && res.bytes) || 0; t.done = base;
+          if (!p.move) return next();
+          F.removeTree(src, null, next);
+        });
+      })();
+    });
+  });
+};
+
+// Deletes on a server (no recycle bin there). p: net, paths.
+Tasks.prototype._netdelete = function (t, cb) {
+  var self = this, p = t.p, i = 0;
+  if (!this.net) return cb(codeErr('network is not available', 'NO_NET'));
+  t.total = p.paths.length;
+  (function next(e) {
+    if (e) return cb(e);
+    if (t.cancelled) return cb(codeErr('cancelled', 'CANCELLED'));
+    if (i >= p.paths.length) return cb(null, { removed: p.paths.length });
+    var target = p.paths[i++];
+    t.cur = N.base(target); t.done = i - 1; t.pct = Math.floor((i - 1) * 100 / t.total); self._changed();
+    netStep(self, t, 'remove', { c: p.net, path: target }, null, function (re) { next(re); });
+  })();
 };
 
 function safeLeaf(n) {

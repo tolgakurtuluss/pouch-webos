@@ -11,7 +11,7 @@ var root = path.join(__dirname, '..');
 var errors = [];
 function read(p) { return fs.readFileSync(path.join(root, p), 'utf8'); }
 
-var es5 = ['app/app.js', 'app/core.js', 'app/strings.js', 'service/index.js', 'service/sevenzip.js', 'service/fsops.js', 'service/archives.js', 'service/tasks.js', 'service/fileserver.js', 'service/trash.js', 'service/media.js', 'service/share.js'];
+var es5 = ['app/app.js', 'app/core.js', 'app/strings.js', 'service/index.js', 'service/sevenzip.js', 'service/fsops.js', 'service/archives.js', 'service/tasks.js', 'service/fileserver.js', 'service/trash.js', 'service/media.js', 'service/share.js', 'service/netfs.js'];
 es5.forEach(function (f) {
   try { acorn.parse(read(f), { ecmaVersion: 5, sourceType: 'script' }); } catch (e) { errors.push(f + ': not ES5 (' + e.message + ')'); }
 });

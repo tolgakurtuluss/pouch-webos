@@ -45,10 +45,34 @@ jobs:
           name: sevenzip
           path: service/bin/
 
+  # pouchnet, the SMB and SFTP helper (Go): static 32-bit and 64-bit ARM builds, plus builds for this runner (tests only).
+  nethelper:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: net/go.mod
+          cache-dependency-path: net/go.sum
+      - name: Vet and build pouchnet
+        run: |
+          (cd net && go vet ./...)
+          sh tools/build-net.sh
+      - name: Check the ARM builds
+        run: |
+          file service/bin/pouchnet | grep -q 'ARM, EABI5.*statically linked'
+          file service/bin/pouchnet-arm64 | grep -q 'ARM aarch64.*statically linked'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nethelper
+          path: |
+            service/bin/pouchnet*
+            tools/bin/
+
   # The TV runs the service on old Node.js: 0.10 (webOS 1 and 2), 0.12 (webOS 3 and 4), 8.12 (webOS 5 and 6), 12 and later (webOS 22+).
   tests:
     runs-on: ubuntu-latest
-    needs: sevenzip
+    needs: [sevenzip, nethelper]
     strategy:
       matrix:
         node: ['0.10.48', '0.12.18', '8.12.0', '12', '20']
@@ -64,6 +88,17 @@ jobs:
           node-version: ${{ matrix.node }}
       - name: Service tests on Node.js ${{ matrix.node }}
         run: node tools/test.js
+      - uses: actions/download-artifact@v4
+        if: matrix.node == '20'
+        with:
+          name: nethelper
+          path: .
+      - name: Network tests (SFTP and Samba) on Node.js 20
+        if: matrix.node == '20'
+        run: |
+          chmod +x service/bin/pouchnet* tools/bin/*
+          sudo apt-get update -q && sudo apt-get install -y -q samba
+          sudo -E env "PATH=$PATH" node tools/nettest.js
 
   build:
     runs-on: ubuntu-latest
@@ -76,7 +111,11 @@ jobs:
         with:
           name: sevenzip
           path: service/bin/
-      - run: chmod +x service/bin/7zz service/bin/7zz-arm64 service/bin/7zz-host
+      - uses: actions/download-artifact@v4
+        with:
+          name: nethelper
+          path: .
+      - run: chmod +x service/bin/7zz service/bin/7zz-arm64 service/bin/7zz-host service/bin/pouchnet* tools/bin/*
       - uses: actions/setup-node@v4
         with:
           node-version: 20
@@ -93,6 +132,9 @@ jobs:
           tar tzf data.tar.gz | grep -q 'usr/palm/services/com.tk.pouch.service/bin/7zip-License.txt'
           tar tvzf data.tar.gz | grep 'com.tk.pouch.service/bin/7zz$' | grep -q '^-rwx'
           tar tvzf data.tar.gz | grep 'com.tk.pouch.service/bin/7zz-arm64$' | grep -q '^-rwx'
+          tar tvzf data.tar.gz | grep 'com.tk.pouch.service/bin/pouchnet$' | grep -q '^-rwx'
+          tar tvzf data.tar.gz | grep 'com.tk.pouch.service/bin/pouchnet-arm64$' | grep -q '^-rwx'
+          if tar tzf data.tar.gz | grep -q 'pouchnet-host'; then echo "host pouchnet found in package" >&2; exit 1; fi
           tar tzf data.tar.gz | grep -q 'usr/palm/applications/com.tk.pouch/lib/qrcode.js'
           tar tzf data.tar.gz | grep -q 'usr/palm/packages/com.tk.pouch/packageinfo.json'
           if tar tzf data.tar.gz | grep -q '7zz-host'; then echo "host 7zz found in package" >&2; exit 1; fi

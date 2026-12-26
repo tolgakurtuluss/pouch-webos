@@ -82,7 +82,7 @@ FileServer.prototype._handle = function (req, res) {
       if (e || !st.isFile() || st.size > 4 * 1024 * 1024) { res.statusCode = 404; return res.end(); }
       fs.readFile(p, function (re, buf) {
         if (re) { res.statusCode = 404; return res.end(); }
-        var out = new Buffer(media.srtToVtt(media.decodeText(buf)), 'utf8');
+        var out = new Buffer(media.toVtt(p, buf), 'utf8');
         res.setHeader('Content-Type', 'text/vtt; charset=utf-8');
         res.setHeader('Content-Length', out.length);
         res.end(out);

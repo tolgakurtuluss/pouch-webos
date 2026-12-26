@@ -6,3 +6,8 @@
 /service/bin/7zip-License.txt
 /service/bin/7zip-README.txt
 /service/bin/7zz-arm64
+/service/bin/pouchnet
+/service/bin/pouchnet-arm64
+/service/bin/pouchnet-host
+/tools/bin/
+/service/bin/pouchnet-licenses.txt

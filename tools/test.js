@@ -95,6 +95,17 @@ test('subtitles: Turkish Windows-1254 text and SRT to WebVTT', function () {
   assert.strictEqual(media.srtToVtt('1\r\n00:00:01,500 --> 00:00:02,000\r\nHi\r\n'), 'WEBVTT\n\n1\n00:00:01.500 --> 00:00:02.000\nHi\n');
 });
 
+test('subtitles: ASS/SSA to WebVTT, UTF-16 and Cyrillic Windows-1251 text', function () {
+  var ass = '[Script Info]\nTitle: x\n\n[V4+ Styles]\nFormat: Name\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n' +
+    'Dialogue: 0,0:00:03.50,0:00:05.00,Default,,0,0,0,,{\\i1}Two,{\\i0} parts\\Nline\n' +
+    'Dialogue: 0,0:00:00.20,0:00:01.00,Default,,0,0,0,,first\nComment: 0,0:00:00.00,0:00:09.00,Default,,0,0,0,,not shown\n';
+  assert.strictEqual(media.assToVtt(ass), 'WEBVTT\n\n00:00:00.200 --> 00:00:01.000\nfirst\n\n00:00:03.500 --> 00:00:05.000\nTwo, parts\nline\n');
+  assert.strictEqual(media.toVtt('x.ssa', new Buffer(ass)), media.assToVtt(ass));
+  assert.strictEqual(media.decodeText(new Buffer([0xFF, 0xFE, 0x41, 0, 0x1F, 0x01])), 'A\u011f');
+  assert.strictEqual(media.decodeText(new Buffer([0xFE, 0xFF, 0, 0x41, 0x01, 0x1F])), 'A\u011f');
+  assert.strictEqual(media.decodeText(new Buffer([0xCF, 0xF0, 0xE8, 0xE2, 0xE5, 0xF2])), '\u041f\u0440\u0438\u0432\u0435\u0442');
+});
+
 // A JPEG start with an Exif block whose IFD1 points at the given thumbnail (little-endian TIFF).
 function makeExifJpeg(thumb) {
   var tiff = new Buffer(8 + 2 + 12 + 4 + 2 + 24 + 4 + thumb.length); tiff.fill(0);
@@ -211,6 +222,17 @@ atest('list a folder, counts of folders', function (done) {
       assert.strictEqual(r2.counts[path.join(src, 'nope')], undefined);
       done();
     });
+  });
+});
+atest('folder previews: pictures from the folder or one level down', function (done) {
+  write(path.join(tmp, 'pv', 'Trip', 'a.jpg'), 'x'); write(path.join(tmp, 'pv', 'Trip', 'b.png'), 'x'); write(path.join(tmp, 'pv', 'Trip', 'n.txt'), 'x');
+  write(path.join(tmp, 'pv', 'Years', '2024', 'c.jpg'), 'x'); write(path.join(tmp, 'pv', 'Empty', 'd.txt'), 'x');
+  callM('peek', { paths: [path.join(tmp, 'pv', 'Trip'), path.join(tmp, 'pv', 'Years'), path.join(tmp, 'pv', 'Empty')] }, function (r) {
+    assert.ok(r.returnValue, r.errorText);
+    assert.deepEqual(r.previews[path.join(tmp, 'pv', 'Trip')].map(function (p) { return path.basename(p); }), ['a.jpg', 'b.png']);
+    assert.deepEqual(r.previews[path.join(tmp, 'pv', 'Years')], [path.join(tmp, 'pv', 'Years', '2024', 'c.jpg')]);
+    assert.strictEqual(r.previews[path.join(tmp, 'pv', 'Empty')], undefined);
+    done();
   });
 });
 atest('list refuses a relative path', function (done) {

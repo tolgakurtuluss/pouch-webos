@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.3.0] - 2026-12-26
+
+Network folders, a better video player and a few comforts, after a look at what [webos-file-manager](https://github.com/pulpoff/webos-file-manager) does well.
+
+- Network folders: open the shared folders of a computer or NAS (SMB, with guest or user login, SMB 2 and 3 with signing) and SSH servers (SFTP, with a password or Pouch's own key). Browse, play videos and music, view pictures and text, edit text files, copy and move both ways between the server and the TV, rename, make folders and delete.
+- Find servers: Pouch looks for computers with shared folders on the home network and shows their names.
+- Saved servers stay on the TV in Pouch's own folder (passwords in plain text, readable only by Pouch); SFTP remembers each server's key and warns when it changes.
+- Videos remember where they stopped and continue from there; "Continue watching" in the side panel lists them.
+- Up next: when a video ends, the next one in the folder starts after a 10-second countdown (OK now, Back to stay).
+- Holding Left or Right seeks further the longer it is held: 10 s, then 30 s, then 2 minutes per step.
+- Red switches the audio track where the TV allows it; CH up/down go to the previous or next video.
+- Subtitles: .ass and .ssa files next to a video now work too, and subtitle and text files in UTF-16 or Cyrillic (Windows-1251) show correctly.
+- Stuck videos: when a video stops moving for 12 seconds, Pouch loads it again where it was (twice at most), and it goes on by itself when the TV pauses it without you.
+- Grid view shows a 2 x 2 collage of the pictures inside each folder.
+- Light theme, a details panel next to the list (Settings) and quiet interface sounds (on by default, can be turned off).
+- The tour has a new step about network folders.
+- The network helper (pouchnet, Go) is packed as static 32-bit and 64-bit ARM programs with its license texts; tests run it against a real Samba server and an SFTP server.
+
 ## [0.2.0] - 2026-12-25
 
 The TV app is rewritten in English with many new features, and Pouch now targets every webOS version.

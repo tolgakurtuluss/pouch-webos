@@ -145,6 +145,55 @@
   #tourbox .pips i { display: inline-block; width: 12px; height: 12px; border-radius: 6px; background: #3a4655; margin-left: 8px; }
   #tourbox .pips i.on { background: #f5c518; }
 
+  /* grid folder previews */
+  .collage { position: absolute; left: 0; top: 0; width: 242px; height: 160px; }
+  .collage .cell { position: absolute; width: 120px; height: 79px; object-fit: cover; background: #18212c; }
+  .collage .cbadge { position: absolute; left: 6px; bottom: 6px; width: 42px; height: 42px; }
+
+  /* details panel */
+  #details { display: none; }
+  body.details #rows { width: 1040px; }
+  body.details #listinfo { width: 700px; }
+  body.details #cols { right: 520px; }
+  body.details #scroll { right: 506px; }
+  body.details #details { display: block; position: absolute; left: 1090px; top: 66px; width: 440px; height: 820px; padding: 24px 26px; box-sizing: border-box; background: #141b24; border-radius: 18px; overflow: hidden; }
+  #details .dtop { position: relative; height: 240px; margin-bottom: 18px; border-radius: 12px; background: #0e1318; overflow: hidden; }
+  #details .dico { position: absolute; left: 130px; top: 50px; width: 128px; height: 128px; }
+  #details .dpic { position: absolute; left: 0; top: 0; width: 388px; height: 240px; object-fit: contain; background: #0e1318; z-index: 1; }
+  #details .dname { font-size: 27px; font-weight: 600; margin-bottom: 16px; word-wrap: break-word; max-height: 108px; overflow: hidden; }
+  #details table.dprops { border-collapse: collapse; width: 100%; font-size: 21px; }
+  #details .dprops th { text-align: left; color: #8a96a5; font-weight: 400; padding: 5px 14px 5px 0; vertical-align: top; width: 130px; }
+  #details .dprops td { padding: 5px 0; word-break: break-all; color: #e8ecf1; }
+
+  /* video: Up next */
+  .upnext { position: absolute; right: 60px; bottom: 80px; width: 640px; padding: 26px 30px; background: rgba(20,26,34,.94); border-radius: 18px; border: 2px solid #f5c518; z-index: 4; }
+  .upnext b { display: block; font-size: 28px; margin-bottom: 8px; word-wrap: break-word; }
+  .upnext small { color: #9aa6b5; font-size: 21px; }
+
+  /* light theme */
+  body.light { background: #eef1f5; color: #1b232d; }
+  body.light #top, body.light #bar { background: #ffffff; border-color: #d5dbe3; }
+  body.light #brand { color: #1b232d; }
+  body.light #crumb { color: #5b6675; } body.light #crumb .seg.last { color: #1b232d; }
+  body.light .tool { background: #e6eaf0; color: #2b3542; }
+  body.light #side { background: #f7f9fb; border-color: #dde2e9; }
+  body.light .sitem.active { background: #e2e8f0; }
+  body.light .sitem small { color: #6f7b8a; }
+  body.light #listhead { border-color: #dde2e9; }
+  body.light .row .sz { color: #4a5563; } body.light .row .dt, body.light .row .nm small { color: #6f7b8a; }
+  body.light .row.sel, body.light .tile.sel { background: #fbf1c7; }
+  body.light .tile .thumb, body.light #details .dtop { background: #e2e8f0; }
+  body.light .tool.focus, body.light .sitem.focus, body.light .row.focus, body.light .tile.focus, body.light .mi.focus { color: #fff; }
+  body.light .row.focus .sz, body.light .row.focus .dt { color: #e6eeff; }
+  body.light #details { background: #ffffff; } body.light #details .dprops td { color: #1b232d; }
+  body.light .mbox, body.light #tourbox { background: #ffffff; border-color: #d5dbe3; color: #1b232d; }
+  body.light .mi { background: #eef1f5; } body.light .mi.primary { background: #d8e4fb; }
+  body.light .mtext, body.light #tourbox p { color: #3a4655; }
+  body.light .mi.field input { background: #ffffff; color: #1b232d; border-color: #b9c2ce; }
+  body.light table.props td { color: #1b232d; } body.light table.keys th { color: #1b232d; }
+  body.light .msg { color: #5b6675; }
+  body.light #bar .tbar { background: #e6eaf0; }
+
   #toast { position: absolute; left: 410px; bottom: 96px; width: 1100px; padding: 18px 28px; box-sizing: border-box; border-radius: 14px; background: #233142; color: #fff; font-size: 24px; text-align: center; opacity: 0; -webkit-transition: opacity .25s; transition: opacity .25s; pointer-events: none; }
   #toast.show { opacity: 1; } #toast.bad { background: #5a1f2b; }
 </style>
@@ -156,6 +205,7 @@
     <div id="listhead"><div id="listinfo"></div><div id="cols"></div></div>
     <div id="list"><div id="rows"></div></div>
     <div id="scroll"></div>
+    <div id="details"></div>
   </div>
   <div id="bar"></div>
   <div id="modal"></div>

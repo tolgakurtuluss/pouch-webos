@@ -1,5 +1,5 @@
 // Pouch JS service (com.tk.pouch.service): file access, archives (through the bundled 7-Zip), the recycle bin,
-// background tasks, Wi-Fi transfer and the local file server for the viewers.
+// background tasks, Wi-Fi transfer, network servers (SMB, SFTP) and the local file server for the viewers.
 // Plain ES5 for Node.js 0.10 (webOS 1) and later.
 // Method names: never "info" or "quit". webos-service registers those itself and keeps its own handler.
 'use strict';
@@ -15,8 +15,9 @@ var Archives = require('./archives').Archives;
 var Tasks = require('./tasks').Tasks;
 var FileServer = require('./fileserver').FileServer;
 var Share = require('./share').Share;
+var N = require('./netfs');
 
-var VERSION = '0.2.0';
+var VERSION = '0.3.0';
 var service = new Service('com.tk.pouch.service');
 var LOG_FILE = '/tmp/pouch.log';
 
@@ -46,8 +47,14 @@ function whenSeven(fn) { if (sevenReady) sevenReady.push(fn); else fn(); }
 
 var placesCache = [];
 var archives = new Archives({ seven: seven, log: log });
+// The network helper: 32-bit ARM first, then 64-bit ARM. POUCH_NET (tests) points at one built for this computer.
+var net = new N.Net({
+  log: log,
+  candidates: process.env.POUCH_NET ? [process.env.POUCH_NET] : [path.join(__dirname, 'bin', 'pouchnet'), path.join(__dirname, 'bin', 'pouchnet-arm64')],
+  dataDirs: (process.env.POUCH_DATA ? [process.env.POUCH_DATA] : []).concat(['/media/internal/.pouch', '/media/developer/.pouch', '/var/lib/pouch', '/tmp/pouch-data'])
+});
 var subscribers = [];
-var tasks = new Tasks({ seven: seven, archives: archives, log: log, trashRoot: trashRoot, install: installIpk,
+var tasks = new Tasks({ seven: seven, archives: archives, log: log, trashRoot: trashRoot, install: installIpk, net: net,
   onChange: function () { pushAll(); keepAliveCheck(); } });
 var files = new FileServer({ log: log });
 var share = new Share({ log: log, onChange: function () { pushAll(); } });
@@ -116,7 +123,9 @@ register('places', function (message) {
 });
 
 register('list', function (message) {
-  var p = message.payload || {}, dir = absPath(p.path);
+  var p = message.payload || {};
+  if (p.net) return netCall(message, 'list', { path: p.net.path || '' }, function (r) { return { net: p.net.id, path: r.path !== undefined ? r.path : p.net.path || '', entries: r.entries || [] }; });
+  var dir = absPath(p.path);
   if (!dir) return fail(message, codeErr('bad path', 'BAD_PATH'));
   if (p.archive) {
     return whenSeven(function () {
@@ -141,8 +150,45 @@ register('counts', function (message) {
   }, function () { ok(message, { counts: out }); });
 });
 
+// Folder previews: up to 4 pictures from inside each folder (or one level further down), newest names first.
+var PIC = /\.(jpe?g|png|gif|webp|bmp)$/i;
+register('peek', function (message) {
+  var paths = ((message.payload || {}).paths || []).slice(0, 30).map(absPath).filter(function (x) { return x; });
+  var out = {};
+  F.each(paths, 3, function (dir, done) {
+    var found = [];
+    function scan(d, depth, cb) {
+      fs.readdir(d, function (e, names) {
+        if (e) return cb();
+        names = names.filter(function (n) { return n.charAt(0) !== '.'; }).sort();
+        names.forEach(function (n) { if (found.length < 4 && PIC.test(n)) found.push(path.join(d, n)); });
+        if (found.length >= 4 || depth >= 1) return cb();
+        // Folders rarely have a file extension; checking only those keeps this quick on big folders.
+        var subs = names.filter(function (n) { return !/\.[A-Za-z0-9]{1,5}$/.test(n); }).slice(0, 12), i = 0;
+        (function next() {
+          if (found.length >= 4 || i >= subs.length) return cb();
+          var sub = path.join(d, subs[i++]);
+          fs.stat(sub, function (se, st) { if (se || !st.isDirectory()) return next(); scan(sub, depth + 1, next); });
+        })();
+      });
+    }
+    scan(dir, 0, function () { if (found.length) out[dir] = found; done(); });
+  }, function () { ok(message, { previews: out }); });
+});
+
 register('stat', function (message) {
-  var p = message.payload || {}, target = absPath(p.path);
+  var p = message.payload || {};
+  if (p.net) {
+    return netCall(message, 'stat', { path: p.net.path || '' }, null, function (r, done) {
+      var e = r.entry || {}, res = { name: e.name || N.base(p.net.path), path: p.net.path, dir: !!e.dir, size: e.size || 0, mtime: e.mtime || 0, link: '' };
+      if (!res.dir || !p.deep) return done({ stat: res });
+      net.req('size', { c: p.net.id, path: p.net.path }, null, function (se, sr) {
+        if (!se) { res.size = sr.size; res.files = sr.files; res.dirs = Math.max(0, sr.dirs - 1); }
+        done({ stat: res });
+      });
+    });
+  }
+  var target = absPath(p.path);
   if (!target) return fail(message, codeErr('bad path', 'BAD_PATH'));
   if (p.archive) {
     return whenSeven(function () {
@@ -169,7 +215,14 @@ register('stat', function (message) {
 });
 
 register('mkdir', function (message) {
-  var p = message.payload || {}, dir = absPath(p.dir), name = cleanName(p.name);
+  var p = message.payload || {};
+  if (p.net) {
+    var nn = cleanName(p.name);
+    if (!nn || p.file) return fail(message, codeErr('bad name', 'BAD_NAME'));
+    var np = N.join(p.net.path || '', nn);
+    return netCall(message, 'mkdir', { path: np }, function () { return { path: np }; });
+  }
+  var dir = absPath(p.dir), name = cleanName(p.name);
   if (!dir || !name) return fail(message, codeErr('bad name', 'BAD_NAME'));
   var target = path.join(dir, name);
   if (F.exists(target)) return fail(message, codeErr('name in use', 'EEXIST'));
@@ -182,7 +235,14 @@ register('mkdir', function (message) {
 });
 
 register('rename', function (message) {
-  var p = message.payload || {}, src = absPath(p.path), name = cleanName(p.name);
+  var p = message.payload || {};
+  if (p.net) {
+    var rn = cleanName(p.name);
+    if (!rn) return fail(message, codeErr('bad name', 'BAD_NAME'));
+    var to = N.join(N.parent(p.net.path), rn);
+    return netCall(message, 'rename', { path: p.net.path, to: to }, function () { return { path: to }; });
+  }
+  var src = absPath(p.path), name = cleanName(p.name);
   if (!src || !name) return fail(message, codeErr('bad name', 'BAD_NAME'));
   if (F.isProtected(src)) return fail(message, codeErr('protected', 'PROTECTED'));
   var target = path.join(path.dirname(src), name);
@@ -197,7 +257,16 @@ register('rename', function (message) {
 
 // Which of these names already exist in dest (to ask before pasting or extracting).
 register('conflicts', function (message) {
-  var p = message.payload || {}, dest = absPath(p.dest);
+  var p = message.payload || {};
+  if (p.net) {
+    var want = (p.names || []).map(String);
+    return netCall(message, 'list', { path: p.net.path || '' }, function (r) {
+      var have = {};
+      (r.entries || []).forEach(function (e) { have[e.name.toLowerCase()] = true; });
+      return { existing: want.filter(function (n) { return have[n.toLowerCase()]; }) };
+    });
+  }
+  var dest = absPath(p.dest);
   if (!dest) return fail(message, codeErr('bad path', 'BAD_PATH'));
   var names = (p.names || []).map(String).filter(function (n) { return n && n.indexOf('/') < 0; });
   ok(message, { existing: names.filter(function (n) { return F.exists(path.join(dest, n)); }) });
@@ -206,6 +275,15 @@ register('conflicts', function (message) {
 // Text editor: read up to 512 KB as text, and save it back (through a temporary file, so a failed save keeps the old one).
 var TEXT_MAX = 512 * 1024;
 register('readText', function (message) {
+  var np = (message.payload || {}).net;
+  if (np) {
+    return netCall(message, 'read', { path: np.path, max: TEXT_MAX + 1 }, null, function (r, done) {
+      var buf = new Buffer(r.data || '', 'base64');
+      if (buf.length > TEXT_MAX) return fail(message, codeErr('too large to edit', 'TOO_LARGE'), { max: TEXT_MAX });
+      for (var i = 0; i < Math.min(buf.length, 8000); i++) if (buf[i] === 0) return fail(message, codeErr('not a text file', 'BINARY'));
+      done({ text: media.decodeText(buf), size: buf.length, utf8: buf.toString('utf8').indexOf('\uFFFD') < 0 });
+    });
+  }
   var target = absPath((message.payload || {}).path);
   if (!target) return fail(message, codeErr('bad path', 'BAD_PATH'));
   fs.stat(target, function (err, st) {
@@ -221,7 +299,22 @@ register('readText', function (message) {
   });
 });
 register('writeText', function (message) {
-  var p = message.payload || {}, target = absPath(p.path);
+  var p = message.payload || {};
+  if (p.net) {
+    if (typeof p.text !== 'string') return fail(message, codeErr('bad request', 'BAD_PATH'));
+    var tmpDir = scratchDir();
+    if (!tmpDir) return fail(message, codeErr('no scratch folder', 'NO_SPACE'));
+    var tmpFile = path.join(tmpDir, 'save-' + Date.now());
+    return fs.writeFile(tmpFile, p.text, 'utf8', function (we) {
+      if (we) return fail(message, we);
+      net.req('put', { c: p.net.id, src: tmpFile, path: p.net.path, overwrite: true }, null, function (pe) {
+        fs.unlink(tmpFile, function () {});
+        if (pe) return fail(message, pe);
+        ok(message, { path: p.net.path, size: Buffer.byteLength(p.text, 'utf8') });
+      });
+    });
+  }
+  var target = absPath(p.path);
   if (!target || typeof p.text !== 'string') return fail(message, codeErr('bad request', 'BAD_PATH'));
   if (F.isProtected(target)) return fail(message, codeErr('protected', 'PROTECTED'));
   var tmp = target + '.pouch-save', mode = 420;
@@ -293,11 +386,13 @@ register('shareStart', function (message) {
 register('shareStop', function (message) { share.stop(); ok(message, { share: share.state() }); });
 
 // Viewer URL for a file. For an archive entry, the entry is extracted to a small preview folder first.
-// Videos also get the address of same-name subtitles (.srt or .vtt) next to them.
+// Videos also get the address of same-name subtitles (.srt, .vtt, .ass or .ssa) next to them.
 var PREVIEW_DIRS = [{ dir: '/media/developer/temp/pouch-preview', max: 512 * 1024 * 1024 }, { dir: '/tmp/pouch-preview', max: 48 * 1024 * 1024 }];
 var previewSeq = 0;
 register('preview', function (message) {
-  var p = message.payload || {}, target = absPath(p.path);
+  var p = message.payload || {};
+  if (p.net) return netPreview(message, p.net);
+  var target = absPath(p.path);
   if (!target) return fail(message, codeErr('bad path', 'BAD_PATH'));
   files.start(function () {
     if (!p.archive) return ok(message, { url: files.urlFor(target), path: target, subtitles: subtitlesFor(target) });
@@ -337,13 +432,99 @@ function subtitlesFor(video) {
   var dir = path.dirname(video), stem = path.basename(video).replace(/\.[^.]+$/, '').toLowerCase(), out = [];
   try {
     fs.readdirSync(dir).forEach(function (n) {
-      var m = /^(.*)\.(srt|vtt)$/i.exec(n);
+      var m = /^(.*)\.(srt|vtt|ass|ssa)$/i.exec(n);
       if (!m) return;
       var s = m[1].toLowerCase();
       if (s === stem || s.indexOf(stem + '.') === 0) out.push({ name: n, label: s === stem ? 'Subtitles' : m[1].slice(stem.length + 1), url: files.urlFor(path.join(dir, n), 'v') });
     });
   } catch (e) {}
   return out.slice(0, 8);
+}
+
+// ---------- network servers ----------
+// netCall: one helper request for a Luna method. shape(r) gives the answer; or then(r, done) for more steps.
+function netCall(message, op, params, shape, then) {
+  var np = (message.payload || {}).net || {};
+  if (typeof np.id !== 'string' || !N.goodPath(String(params.path || '')) || (params.to !== undefined && !N.goodPath(params.to))) return fail(message, codeErr('bad path', 'BAD_PATH'));
+  if (!net.byId(np.id)) return fail(message, codeErr('unknown server', 'NET_UNKNOWN'));
+  params.c = np.id;
+  net.req(op, params, null, function (err, r) {
+    if (err) return fail(message, err);
+    if (then) return then(r, function (out) { ok(message, out); });
+    ok(message, shape ? shape(r) : {});
+  });
+}
+
+register('netServers', function (message) { ok(message, { servers: net.list(), dataDir: net._dir() || '' }); });
+register('netSave', function (message) {
+  var p = message.payload || {};
+  net.saveServer(p.server || {}, function (err, r) { if (err) return fail(message, err); ok(message, r); });
+});
+register('netRemove', function (message) {
+  try { net.removeServer(String((message.payload || {}).id)); } catch (e) { return fail(message, e); }
+  ok(message, { servers: net.list() });
+});
+register('netScan', function (message) {
+  net.req('scan', {}, null, function (err, r) { if (err) return fail(message, err); ok(message, { hosts: r.hosts || [] }); });
+});
+// Pouch's own SSH key (made on first use), for a server's authorized_keys.
+register('netKey', function (message) {
+  var file = net.keyFile();
+  if (!file) return fail(message, codeErr('no folder to keep the key in', 'NO_SPACE'));
+  net.req('pubkey', { keyFile: file }, null, function (err, r) { if (err) return fail(message, err); ok(message, { pubkey: r.pubkey }); });
+});
+
+// A file on a server for the players, with same-name subtitles copied to the TV and converted.
+function netPreview(message, np) {
+  if (typeof np.id !== 'string' || !N.goodPath(String(np.path || '')) || !net.byId(np.id)) return fail(message, codeErr('bad path', 'BAD_PATH'));
+  files.start(function () {
+    net.req('stat', { c: np.id, path: np.path }, null, function (err) {
+      if (err) return fail(message, err);
+      var url = net.urlFor(np.id, np.path);
+      if (!/\.(mp4|m4v|mov|mkv|webm|avi|ts|m2ts|mpe?g|wmv|flv|3gp)$/i.test(np.path)) return ok(message, { url: url, subtitles: [] });
+      net.req('list', { c: np.id, path: N.parent(np.path) }, null, function (le, r) {
+        var stem = N.base(np.path).replace(/\.[^.]+$/, '').toLowerCase(), subs = [];
+        if (!le) (r.entries || []).forEach(function (e) {
+          var m = /^(.*)\.(srt|vtt|ass|ssa)$/i.exec(e.name);
+          if (!m || e.dir || e.size > 4 * 1024 * 1024) return;
+          var s = m[1].toLowerCase();
+          if (s === stem || s.indexOf(stem + '.') === 0) subs.push({ name: e.name, label: s === stem ? 'Subtitles' : m[1].slice(stem.length + 1) });
+        });
+        subs = subs.slice(0, 6);
+        var dir = scratchDir(), out = [], i = 0;
+        if (!dir) return ok(message, { url: url, subtitles: [] });
+        (function next() {
+          if (i >= subs.length) return ok(message, { url: url, subtitles: out });
+          var sub = subs[i++];
+          net.req('read', { c: np.id, path: N.join(N.parent(np.path), sub.name), max: 4 * 1024 * 1024 }, null, function (re, rr) {
+            if (re) return next();
+            var local = path.join(dir, 'sub-' + Date.now() + '-' + i + '-' + sub.name.replace(/[^A-Za-z0-9._-]/g, '_'));
+            fs.writeFile(local, new Buffer(rr.data || '', 'base64'), function (we) {
+              if (!we) out.push({ name: sub.name, label: sub.label, url: files.urlFor(local, 'v') });
+              next();
+            });
+          });
+        })();
+      });
+    });
+  });
+}
+
+// A small folder for temporary files (subtitles from servers, editor saves); old files are cleared.
+function scratchDir() {
+  var dirs = ['/tmp/pouch-scratch'];
+  for (var i = 0; i < dirs.length; i++) {
+    try {
+      mkdirSync(dirs[i]);
+      var now = Date.now();
+      fs.readdirSync(dirs[i]).forEach(function (n) {
+        var f = path.join(dirs[i], n);
+        try { if (now - fs.statSync(f).mtime > 6 * 3600000) fs.unlinkSync(f); } catch (e) {}
+      });
+      return dirs[i];
+    } catch (e) {}
+  }
+  return null;
 }
 
 register('log', function (message) {

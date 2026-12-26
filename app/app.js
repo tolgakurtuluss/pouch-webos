@@ -3,7 +3,7 @@
 // Promise, fetch, classList or dataset.
 (function () {
   'use strict';
-  var VERSION = '0.2.0';
+  var VERSION = '0.3.0';
   var SVC = 'luna://com.tk.pouch.service/';
   var K = { OK: 13, BACK: 461, ESC: 27, BKSP: 8, RED: 403, GREEN: 404, YELLOW: 405, BLUE: 406, LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40,
     PGUP: 33, PGDN: 34, CHUP: 427, CHDN: 428, PLAY: 415, PAUSE: 19, PLAYPAUSE: 10252, FF: 417, RW: 412, STOP: 413, INFO: 457, ZERO: 48 };
@@ -32,7 +32,8 @@
     get: function (k, d) { try { var v = JSON.parse(localStorage.getItem('pouch.' + k)); return v === null || v === undefined ? d : v; } catch (e) { return d; } },
     set: function (k, v) { try { localStorage.setItem('pouch.' + k, JSON.stringify(v)); } catch (e) {} }
   };
-  var DEFAULTS = { view: 'list', sort: 'name', desc: false, foldersFirst: true, hidden: false, useTrash: true, counts: true, thumbs: true, extractToFolder: true };
+  var DEFAULTS = { view: 'list', sort: 'name', desc: false, foldersFirst: true, hidden: false, useTrash: true, counts: true, thumbs: true, extractToFolder: true,
+    theme: 'dark', details: false, sounds: true, collage: true, resume: true };
   var cfg = {};
   function loadCfg() { var saved = store.get('cfg', {}); for (var k in DEFAULTS) if (DEFAULTS.hasOwnProperty(k)) cfg[k] = saved.hasOwnProperty(k) ? saved[k] : DEFAULTS[k]; }
   function saveCfg() { store.set('cfg', cfg); }
@@ -46,7 +47,8 @@
     entries: [], list: [], fi: 0, top: 0, sel: {}, filter: '',
     clip: null, zone: 'list', sideIdx: 0, toolIdx: 0,
     tasks: [], share: { on: false }, memo: {}, counts: {}, loading: false, error: '',
-    bookmarks: store.get('bookmarks', []), recent: store.get('recent', [])
+    bookmarks: store.get('bookmarks', []), recent: store.get('recent', []),
+    servers: [], resume: store.get('resume', {}), previews: {}
   };
 
   // ---------- DOM helpers ----------
@@ -85,7 +87,11 @@
     share: '<svg viewBox="0 0 48 48"><path d="M6 20a26 26 0 0 1 36 0M12 27a17 17 0 0 1 24 0M18 34a8 8 0 0 1 12 0" stroke="#3fb950" stroke-width="4" fill="none" stroke-linecap="round"/><circle cx="24" cy="40" r="3" fill="#3fb950"/></svg>',
     tasks: '<svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="18" fill="#3fb950"/><path d="M16 24l6 6 11-12" stroke="#fff" stroke-width="4" fill="none"/></svg>',
     settings: '<svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="9" stroke="#c6cdd8" stroke-width="6" fill="none"/><path d="M24 4v8M24 36v8M4 24h8M36 24h8M10 10l6 6M32 32l6 6M10 38l6-6M32 16l6-6" stroke="#c6cdd8" stroke-width="5" stroke-linecap="round"/></svg>',
-    help: '<svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="18" fill="#5b8def"/><path d="M18 19a6 6 0 1 1 8 5.6c-1.4.6-2 1.6-2 3V30" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round"/><circle cx="24" cy="36" r="2.5" fill="#fff"/></svg>'
+    help: '<svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="18" fill="#5b8def"/><path d="M18 19a6 6 0 1 1 8 5.6c-1.4.6-2 1.6-2 3V30" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round"/><circle cx="24" cy="36" r="2.5" fill="#fff"/></svg>',
+    server: '<svg viewBox="0 0 48 48"><rect x="7" y="7" width="34" height="14" rx="3" fill="#38b2ac"/><rect x="7" y="25" width="34" height="14" rx="3" fill="#2c8f8a"/><circle cx="34" cy="14" r="2.5" fill="#e6fffa"/><circle cx="34" cy="32" r="2.5" fill="#e6fffa"/><path d="M13 14h12M13 32h12" stroke="#e6fffa" stroke-width="3"/></svg>',
+    netAdd: '<svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="18" fill="#2c8f8a"/><path d="M24 15v18M15 24h18" stroke="#fff" stroke-width="4" stroke-linecap="round"/></svg>',
+    netFind: '<svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="17" stroke="#38b2ac" stroke-width="3" fill="none"/><circle cx="24" cy="24" r="9" stroke="#38b2ac" stroke-width="3" fill="none"/><path d="M24 24L37 13" stroke="#e6fffa" stroke-width="3" stroke-linecap="round"/><circle cx="31" cy="30" r="3" fill="#e6fffa"/></svg>',
+    continueW: '<svg viewBox="0 0 48 48"><rect x="6" y="9" width="36" height="30" rx="4" fill="#e85d75"/><path d="M20 17l12 7-12 7z" fill="#fff"/><rect x="6" y="35" width="22" height="4" fill="#f5c518"/></svg>'
   };
   ICONS.images = ICONS.image; ICONS.videos = ICONS.video; ICONS.music = ICONS.audio; ICONS.archives = ICONS.archive; ICONS.apps = ICONS.app;
   function iconFor(e, inArchive) {
@@ -94,11 +100,34 @@
     return ICONS[k] || ICONS.file;
   }
 
+  // ---------- interface sounds ----------
+  // Short tones made on the fly with Web Audio (no sound files); quiet, and never over a playing video or song.
+  var audioCtx = null;
+  var TONES = { move: [900, 0.025, 0.035], ok: [660, 0.05, 0.06, 990], back: [560, 0.05, 0.05, 400], error: [240, 0.12, 0.07, 180] };
+  function beep(kind) {
+    if (!cfg.sounds || (viewer && viewer.media) || editor) return;
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!audioCtx) audioCtx = new AC();
+      var spec = TONES[kind], t = audioCtx.currentTime;
+      var o = audioCtx.createOscillator(), g = audioCtx.createGain ? audioCtx.createGain() : audioCtx.createGainNode();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(spec[0], t);
+      if (spec[3]) o.frequency.linearRampToValueAtTime(spec[3], t + spec[1]);
+      g.gain.setValueAtTime(spec[2], t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + spec[1] + 0.04);
+      o.connect(g); g.connect(audioCtx.destination);
+      if (o.start) { o.start(t); o.stop(t + spec[1] + 0.06); } else { o.noteOn(t); o.noteOff(t + spec[1] + 0.06); }
+    } catch (e) {}
+  }
+
   // ---------- errors and toasts ----------
   var toastTimer = null;
   function toast(msg, bad) {
     var t = $('toast');
     t.textContent = msg; t.className = bad ? 'show bad' : 'show';
+    if (bad) beep('error');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { t.className = ''; }, bad ? 6500 : 3500);
   }
@@ -120,14 +149,20 @@
     out.push({ head: T('bookmarks') });
     if (!st.bookmarks.length) out.push({ type: 'none' });
     st.bookmarks.forEach(function (b) { out.push({ type: 'bookmark', path: b }); });
+    out.push({ head: T('network') });
+    st.servers.forEach(function (sv) { out.push({ type: 'server', server: sv }); });
+    out.push({ type: 'tool', key: 'netAdd' });
+    out.push({ type: 'tool', key: 'netFind' });
     out.push({ head: T('library') });
-    ['recent', 'images', 'videos', 'music', 'documents', 'archives', 'apps'].forEach(function (k) { out.push({ type: 'lib', key: k }); });
+    ['continueW', 'recent', 'images', 'videos', 'music', 'documents', 'archives', 'apps'].forEach(function (k) { out.push({ type: 'lib', key: k }); });
     out.push({ head: T('tools') });
     ['search', 'largest', 'duplicates', 'trash', 'share', 'tasks', 'settings', 'help'].forEach(function (k) { out.push({ type: 'tool', key: k }); });
     return out;
   }
   function sideFocusable(items, i) { return items[i] && !items[i].head && items[i].type !== 'none'; }
   function sideActive(it) {
+    if (it.type === 'server') return st.mode === 'dir' && st.loc && st.loc.net && st.loc.net.id === it.server.id;
+    if (st.loc && st.loc.net && (it.type === 'place' || it.type === 'bookmark')) return false;
     if (it.type === 'place') return st.mode === 'dir' && st.loc && !st.loc.arc && st.place && st.place.path === it.place.path && st.loc.path === it.place.path;
     if (it.type === 'bookmark') return st.mode === 'dir' && st.loc && !st.loc.arc && st.loc.path === it.path;
     if (it.type === 'lib' || it.type === 'tool') return st.mode !== 'dir' && st.results && st.results.kind === it.key || (it.key === 'trash' && st.mode === 'trash');
@@ -144,6 +179,11 @@
         label = placeLabel(p); icon = ICONS[p.kind] || ICONS.usb;
         sub = p.total ? T('free', { f: C.size(p.free), t: C.size(p.total) }) : p.path;
       } else if (it.type === 'bookmark') { label = C.base(it.path) || it.path; sub = C.parent(it.path); icon = ICONS.bookmark; }
+      else if (it.type === 'server') {
+        var sv = it.server;
+        label = sv.name; icon = ICONS.server;
+        sub = (sv.type === 'sftp' ? 'SFTP · ' + sv.user + '@' : 'SMB · ') + sv.host;
+      }
       else if (it.type === 'tool' && it.key === 'tasks') {
         var running = st.tasks.filter(function (x) { return x.state === 'running' || x.state === 'queued'; }).length;
         label = T('tasks') + (running ? ' (' + running + ')' : ''); icon = ICONS.tasks;
@@ -167,7 +207,10 @@
     if (!it || it.head || it.type === 'none') return;
     if (it.type === 'place') { st.place = it.place; go({ path: it.place.path }); focusZone('list'); }
     else if (it.type === 'bookmark') { go({ path: it.path }); focusZone('list'); }
-    else if (it.type === 'lib') { if (it.key === 'recent') showRecent(); else runCategory(it.key); }
+    else if (it.type === 'server') { go({ path: '/', net: { id: it.server.id, path: it.server.type === 'sftp' ? it.server.home || '' : '' } }); focusZone('list'); }
+    else if (it.type === 'lib') { if (it.key === 'recent') showRecent(); else if (it.key === 'continueW') showContinue(); else runCategory(it.key); }
+    else if (it.key === 'netAdd') serverDialog(null);
+    else if (it.key === 'netFind') findServers();
     else if (it.key === 'search') askSearch();
     else if (it.key === 'largest') startScan('largest');
     else if (it.key === 'duplicates') startScan('duplicates');
@@ -215,14 +258,14 @@
     var seqNo = ++go.seq;
     st.mode = 'dir'; st.results = null; st.filter = '';
     st.loc = loc; st.sel = {}; st.loading = true; st.error = '';
-    if (!loc.arc) st.place = placeFor(loc.path) || st.place;
-    var params = loc.arc ? { path: loc.arc.file, archive: true, inner: loc.arc.inner || '', password: loc.arc.password || '' } : { path: loc.path };
+    if (!loc.arc && !loc.net) st.place = placeFor(loc.path) || st.place;
+    var params = loc.net ? { net: loc.net } : loc.arc ? { path: loc.arc.file, archive: true, inner: loc.arc.inner || '', password: loc.arc.password || '' } : { path: loc.path };
     var timer = setTimeout(function () { if (seqNo === go.seq && st.loading) safe(renderList); }, 300);
     // No answer at all (service stopped or stuck): say so instead of showing "Loading" for ever.
     var noAnswer = setTimeout(function () {
       if (seqNo !== go.seq || !st.loading) return;
       st.loading = false; st.error = T('noAnswer'); safe(renderAll);
-    }, loc.arc ? 120000 : 20000);
+    }, loc.arc ? 120000 : loc.net ? 45000 : 20000);
     call('list', params, function (r) {
       clearTimeout(timer); clearTimeout(noAnswer);
       if (seqNo !== go.seq) return;
@@ -235,11 +278,12 @@
           });
         }
         st.entries = []; st.list = [];
-        st.error = r.errorCode === 'ENOENT' && !loc.arc ? T('notFound') : loc.arc ? T('eNOT_ARCHIVE') + ' (' + errText(r) + ')' : T('noAccess', { e: errText(r) });
+        st.error = loc.net ? errText(r) : r.errorCode === 'ENOENT' && !loc.arc ? T('notFound') : loc.arc ? T('eNOT_ARCHIVE') + ' (' + errText(r) + ')' : T('noAccess', { e: errText(r) });
         safe(renderAll);
         return;
       }
       if (loc.arc) loc.arc.meta = r.archive || null;
+      if (loc.net && r.path !== undefined && r.path !== loc.net.path) { loc.net.path = r.path; }
       st.entries = r.entries || [];
       arrange();
       var memo = st.memo[memoKey()], want = focusName || (memo && memo.name);
@@ -266,6 +310,12 @@
   function up() {
     if (st.mode !== 'dir') { backToFolder(); return true; }
     if (!st.loc) return false;
+    if (st.loc.net) {
+      var np = st.loc.net.path || '';
+      if (!np || np === '/') return false;
+      go({ path: '/', net: { id: st.loc.net.id, path: C.netParent(np) } }, C.base(np));
+      return true;
+    }
     if (st.loc.arc) {
       var a = st.loc.arc;
       if (a.inner) go({ path: a.file, arc: { file: a.file, inner: C.parent(a.inner), password: a.password } }, C.base(a.inner));
@@ -314,12 +364,17 @@
   // Full path of an entry (in an archive: its path inside the archive).
   function absOf(e) {
     if (st.mode === 'trash') return e.orig;
-    if (st.mode !== 'dir') return C.join(e.parent, e.name);
+    if (st.mode !== 'dir') return e.net ? C.netJoin(e.parent, e.name) : C.join(e.parent, e.name);
+    if (st.loc.net) return C.netJoin(st.loc.net.path, e.name);
     if (st.loc.arc) return C.join(st.loc.arc.inner || '', e.name);
     return C.join(st.loc.path, e.name);
   }
   function inArchive() { return st.mode === 'dir' && st.loc && st.loc.arc; }
-  function realFolder() { return st.mode === 'dir' && st.loc && !st.loc.arc && !st.error ? st.loc.path : null; }
+  function realFolder() { return st.mode === 'dir' && st.loc && !st.loc.arc && !st.loc.net && !st.error ? st.loc.path : null; }
+  function netFolder() { return st.mode === 'dir' && st.loc && st.loc.net && !st.error ? st.loc.net : null; }
+  function serverById(id) { for (var i = 0; i < st.servers.length; i++) if (st.servers[i].id === id) return st.servers[i]; return null; }
+  // A network folder where files can go: inside a shared folder (SMB) or anywhere (SFTP).
+  function netWritable(nf) { var sv = nf && serverById(nf.id); return !!(sv && (sv.type === 'sftp' || nf.path)); }
 
   // ---------- render ----------
   function renderAll() { renderSide(); renderTop(); renderList(); renderBar(); }
@@ -328,7 +383,8 @@
     var crumb = '';
     if (st.mode !== 'dir' && st.results) crumb = '<span class="seg last">' + esc(st.results.title) + '</span>' + (st.results.root ? '<span class="sep">›</span><span class="seg dim">' + esc(st.results.root) + '</span>' : '');
     else if (st.loc) {
-      var parts = C.crumbs(st.loc, st.place ? st.place.path : '/', st.place ? placeLabel(st.place) : '/');
+      var sv = st.loc.net ? serverById(st.loc.net.id) : null;
+      var parts = st.loc.net ? C.netCrumbs(sv || { name: T('server'), type: 'smb' }, st.loc.net.path) : C.crumbs(st.loc, st.place ? st.place.path : '/', st.place ? placeLabel(st.place) : '/');
       if (parts.length > 5) parts = [parts[0], { label: '…' }].concat(parts.slice(-3));
       crumb = parts.map(function (p, i) { return '<span class="seg' + (i === parts.length - 1 ? ' last' : '') + '">' + esc(p.label) + '</span>'; }).join('<span class="sep">›</span>');
     }
@@ -368,13 +424,13 @@
     if (st.error) { rows.innerHTML = '<div class="msg bad">' + esc(st.error) + '</div>'; return; }
     if (st.mode === 'dir' && !st.loc) { rows.innerHTML = '<div class="msg">' + esc(T('loading')) + '</div>'; return; }
     if (!src.length) {
-      var msg = st.mode !== 'dir' ? (st.results && st.results.busy ? (st.results.busyText || T('searching')) : T('noResults')) : st.filter ? T('emptyFilter', { q: st.filter }) : T('empty');
+      var msg = st.mode !== 'dir' ? (st.results && st.results.busy ? (st.results.busyText || T('searching')) : st.results && st.results.empty || T('noResults')) : st.filter ? T('emptyFilter', { q: st.filter }) : T('empty');
       rows.innerHTML = '<div class="msg">' + esc(msg) + '</div>'; return;
     }
-    var html = '', end = Math.min(src.length, st.top + perPage()), wantCounts = [];
+    var html = '', end = Math.min(src.length, st.top + perPage()), wantCounts = [], wantPeek = [];
     for (var i = st.top; i < end; i++) {
       var e = src[i], focus = st.zone === 'list' && i === st.fi, sel = st.sel[selKey(e)];
-      var full = st.mode === 'dir' && !inArc ? C.join(st.loc.path, e.name) : null;
+      var full = st.mode === 'dir' && !inArc && !st.loc.net ? C.join(st.loc.path, e.name) : null;
       var count = e.dir && full ? st.counts[full] : undefined;
       if (e.dir && full && cfg.counts && count === undefined) wantCounts.push(full);
       if (isGrid()) {
@@ -382,6 +438,11 @@
         var thumb = iconFor(e, inArc), kind = C.kindOf(e.name, e.dir);
         var thumbHtml = '<div class="ico">' + thumb + '</div>';
         if (kind === 'image' && full && cfg.thumbs && st.info) thumbHtml = '<img src="' + esc(st.info.http.thumb + '&p=' + encodeURIComponent(full)) + '" data-size="' + (e.size || 0) + '" data-full="' + esc(full) + '" onerror="window.__pouchThumbFail(this)">';
+        else if (e.dir && full && cfg.collage && st.info) {
+          var pv = st.previews[full];
+          if (pv === undefined) wantPeek.push(full);
+          else if (pv && pv.length) thumbHtml = collageHtml(pv);
+        }
         html += '<div class="tile' + (focus ? ' focus' : '') + (sel ? ' sel' : '') + '" data-i="' + i + '" style="left:' + x + 'px;top:' + y + 'px">' +
           '<div class="thumb">' + thumbHtml + '</div>' + (sel ? '<span class="tchk">✓</span>' : '') +
           '<div class="tn">' + esc(e.name) + (e.dir && count !== undefined ? ' <small>(' + count + ')</small>' : '') + '</div></div>';
@@ -389,6 +450,7 @@
       }
       var sub = '';
       if (st.mode === 'trash') sub = '<small>' + esc(T('deletedFrom', { p: C.parent(e.orig), d: C.ago(e.deleted) })) + '</small>';
+      else if (st.mode !== 'dir' && e.resumeAt !== undefined) sub = '<small>' + esc(clock(e.resumeAt) + ' / ' + clock(e.dur) + ' · ' + C.ago(e.when)) + '</small>';
       else if (st.mode !== 'dir' && e.group) sub = '<small>' + esc(T('dupGroup', { i: e.gi, n: e.gn, g: e.group })) + ' · ' + esc(T('inFolder', { p: e.parent })) + '</small>';
       else if (st.mode !== 'dir') sub = '<small>' + esc(e.when ? C.ago(e.when) + ' · ' : '') + esc(T('inFolder', { p: e.parent })) + '</small>';
       var sizeTxt = e.dir ? (count !== undefined ? cnt(count) : '') : C.size(e.size);
@@ -406,6 +468,59 @@
       bar.style.top = (66 + Math.round((810 - h) * st.top / Math.max(1, n - page))) + 'px';
     }
     if (wantCounts.length) fetchCounts(wantCounts);
+    if (wantPeek.length) fetchPreviews(wantPeek);
+    renderDetails();
+  }
+
+  // Grid view: a 2 x 2 collage of pictures from inside a folder.
+  function collageHtml(pics) {
+    var cells = '';
+    for (var i = 0; i < 4; i++) {
+      var x = (i % 2) * 121, y = Math.floor(i / 2) * 80;
+      cells += pics[i] ? '<img class="cell" style="left:' + x + 'px;top:' + y + 'px" src="' + esc(st.info.http.thumb + '&p=' + encodeURIComponent(pics[i])) + '" onerror="this.style.visibility=\'hidden\'">'
+        : '<span class="cell empty" style="left:' + x + 'px;top:' + y + 'px"></span>';
+    }
+    return '<div class="collage">' + cells + '<span class="cbadge">' + ICONS.folder + '</span></div>';
+  }
+  var peekTimer = null;
+  function fetchPreviews(paths) {
+    clearTimeout(peekTimer);
+    peekTimer = setTimeout(function () {
+      paths.forEach(function (p) { if (st.previews[p] === undefined) st.previews[p] = null; });
+      call('peek', { paths: paths }, function (r) {
+        if (!r.returnValue) return;
+        for (var p in r.previews) if (r.previews.hasOwnProperty(p)) st.previews[p] = r.previews[p];
+        safe(renderList);
+      });
+    }, 150);
+  }
+
+  // Details panel: what the focused item is, next to the list.
+  var detailsFor = null;
+  function renderDetails() {
+    var box = $('details'), on = cfg.details && !isGrid();
+    document.body.className = document.body.className.replace(/ ?(details|light)/g, '') + (on ? ' details' : '') + (cfg.theme === 'light' ? ' light' : '');
+    if (!on) { box.innerHTML = ''; detailsFor = null; return; }
+    var e = items()[st.fi];
+    if (!e || st.error || (st.mode === 'dir' && st.loading)) { box.innerHTML = ''; detailsFor = null; return; }
+    var inArc = !!inArchive(), full = st.mode === 'dir' && !inArc && st.loc && !st.loc.net ? C.join(st.loc.path, e.name) : null;
+    var key = (full || absOf(e)) + '|' + e.size + '|' + e.mtime;
+    if (detailsFor === key) return;
+    detailsFor = key;
+    var kind = C.kindOf(e.name, e.dir), pic = '<div class="dico">' + iconFor(e, inArc) + '</div>';
+    if (kind === 'image' && full && st.info) pic = '<img class="dpic" src="' + esc(st.info.http.thumb + '&p=' + encodeURIComponent(full)) + '" onerror="this.style.display=\'none\'">' + pic;
+    var rows = [[T('pType'), kindLabel(e, e)]];
+    if (!e.dir) rows.push([T('pSize'), C.size(e.size || 0)]);
+    if (e.dir && full && st.counts[full] !== undefined && st.counts[full] !== null) rows.push([T('pFiles'), cnt(st.counts[full])]);
+    if (e.mtime) rows.push([T('pModified'), C.date(e.mtime)]);
+    if (e.mtime) rows.push(['', C.ago(e.mtime)]);
+    var where = st.mode !== 'dir' ? e.parent : st.loc.net ? ((serverById(st.loc.net.id) || {}).name || '') + ' › ' + (st.loc.net.path || '/') : inArc ? C.base(st.loc.arc.file) + (st.loc.arc.inner ? ' › ' + st.loc.arc.inner : '') : st.loc.path;
+    rows.push([T('pPath'), where]);
+    var eref = st.mode !== 'dir' ? (e.ref || (e.net ? { net: { id: e.net, path: C.netJoin(e.parent, e.name) } } : { path: C.join(e.parent || '/', e.name) })) : refFor(e);
+    var resume = st.resume[refKey(eref)];
+    if (resume) rows.push([T('continueW'), clock(resume.t) + ' / ' + clock(resume.d)]);
+    box.innerHTML = '<div class="dtop">' + pic + '</div><div class="dname">' + esc(e.name) + '</div><table class="dprops">' +
+      rows.map(function (r) { return '<tr><th>' + esc(r[0]) + '</th><td>' + esc(r[1]) + '</td></tr>'; }).join('') + '</table>';
   }
 
   // Folder item counts for the visible rows (asked once per folder).
@@ -449,8 +564,18 @@
     if (!e) return;
     if (st.mode === 'trash') return actionMenu();
     if (st.mode !== 'dir') {
+      if (e.ref) return openFile(e, e.ref);
+      if (e.net) {
+        if (e.dir) return go({ path: '/', net: { id: e.net, path: C.netJoin(e.parent, e.name) } });
+        return openFile(e, { net: { id: e.net, path: C.netJoin(e.parent, e.name) } });
+      }
       if (e.dir) return go({ path: C.join(e.parent, e.name) });
       return openFile(e, { path: C.join(e.parent, e.name) });
+    }
+    if (st.loc.net) {
+      var np = C.netJoin(st.loc.net.path, e.name);
+      if (e.dir) return go({ path: '/', net: { id: st.loc.net.id, path: np } });
+      return openFile(e, { net: { id: st.loc.net.id, path: np } });
     }
     if (st.loc.arc) {
       var inner = C.join(st.loc.arc.inner || '', e.name);
@@ -468,23 +593,28 @@
   }
   function openFile(e, ref) {
     var kind = C.kindOf(e.name);
-    if (ref.path) addRecent(ref.path);
+    if (ref.net && (kind === 'archive' || kind === 'app')) return toast(T('netNoArchive'));
+    if (ref.path || ref.net) addRecent(ref);
     if (kind === 'image' || kind === 'video' || kind === 'audio' || kind === 'text') return openViewer(e, ref, kind);
     if (kind === 'app' && ref.path) return confirmInstall(ref.path);
     actionMenu();
   }
 
   // ---------- recent files ----------
-  function addRecent(p) {
-    st.recent = st.recent.filter(function (r) { return r.path !== p; });
-    st.recent.unshift({ path: p, when: Date.now() });
+  function addRecent(ref) {
+    var p = ref.net ? ref.net.path : ref.path, id = ref.net ? ref.net.id : '';
+    st.recent = st.recent.filter(function (r) { return !(r.path === p && (r.net || '') === id); });
+    st.recent.unshift(id ? { path: p, net: id, when: Date.now() } : { path: p, when: Date.now() });
     if (st.recent.length > 30) st.recent.length = 30;
     store.set('recent', st.recent);
   }
   function showRecent() {
     rememberFocus();
     st.mode = 'results'; st.sel = {}; st.fi = 0; st.top = 0; st.zone = 'list';
-    st.results = { title: T('recent'), kind: 'recent', items: st.recent.map(function (r) { return { name: C.base(r.path), parent: C.parent(r.path), dir: false, size: 0, when: r.when }; }) };
+    st.results = { title: T('recent'), kind: 'recent', items: st.recent.filter(function (r) { return !r.net || serverById(r.net); }).map(function (r) {
+      return r.net ? { name: C.base(r.path), parent: C.netParent(r.path), net: r.net, dir: false, size: 0, when: r.when }
+        : { name: C.base(r.path), parent: C.parent(r.path), dir: false, size: 0, when: r.when };
+    }) };
     safe(renderAll);
   }
 
@@ -588,9 +718,10 @@
     promptBox(T('pwTitle'), T('password'), '', function (v) { cb(v === null ? null : v); }, { password: true, text: (wrong ? T('pwWrong') + ' ' : '') + T('pwText', { n: name }) });
   }
   // Same names in the destination: keep both, replace or skip. cb(policy) or cb(null) when cancelled.
+  // dest: a TV folder path, or { net: { id, path } } for a network folder.
   function askConflict(dest, names, cb) {
     if (!names.length) return cb('rename');
-    call('conflicts', { dest: dest, names: names }, function (r) {
+    call('conflicts', typeof dest === 'string' ? { dest: dest, names: names } : { net: dest.net, names: names }, function (r) {
       var existing = r.returnValue ? r.existing : [];
       if (!existing.length) return cb('rename');
       showModal({ title: existing.length === 1 ? T('conflictTitle1', { n: existing[0] }) : T('conflictTitle', { n: cnt(existing.length) }), text: esc(T('conflictText')), items: [
@@ -609,14 +740,15 @@
     var arc = inArchive(), folder = realFolder(), list = [];
     var title = f ? f.name : n ? cnt(n) : (st.mode === 'dir' && st.loc ? C.base(st.loc.path) || '/' : '');
     if (st.mode === 'trash') return trashMenu(its, title);
+    if (st.mode === 'dir' && st.loc && st.loc.net) return netMenu(its, title);
     if (f && !nsel) {
       var kind = C.kindOf(f.name, f.dir);
       if (f.dir) list.push({ label: T('open'), ok: openFocused });
       else if (kind === 'archive' && !arc) list.push({ label: T('openArchive'), ok: openFocused });
       else if (kind === 'app' && !arc && st.mode === 'dir') list.push({ label: T('install'), cls: 'primary', ok: function () { confirmInstall(absOf(f)); } });
       else list.push({ label: kind === 'video' || kind === 'audio' ? T('play') : T('viewFile'), ok: openFocused });
-      if (!f.dir && !arc && kind !== 'archive') list.push({ label: T('edit'), ok: function () { openEditor(absOf(f)); } });
-      if (st.mode !== 'dir') list.push({ label: T('showInFolder'), ok: function () { go({ path: f.parent }, f.name); } });
+      if (!f.dir && !arc && !f.net && !f.ref && kind !== 'archive') list.push({ label: T('edit'), ok: function () { openEditor({ path: absOf(f) }); } });
+      if (st.mode !== 'dir' && !f.ref) list.push({ label: T('showInFolder'), ok: function () { if (f.net) go({ path: '/', net: { id: f.net, path: f.parent } }, f.name); else go({ path: f.parent }, f.name); } });
     }
     if (n) list.push({ label: T('toggleSel'), ok: toggleSel });
     if (items().length) {
@@ -664,6 +796,150 @@
     showModal({ title: title, items: list });
   }
 
+  // ---------- network folders ----------
+  function netMenu(its, title) {
+    var nf = st.loc.net, sv = serverById(nf.id), n = its.length, f = n === 1 ? its[0] : null, nsel = selCount(), list = [];
+    var inShare = netWritable(nf), atTop = !nf.path || nf.path === '/' || (sv && sv.type === 'sftp' && nf.path === sv.home);
+    if (f && !nsel) {
+      var kind = C.kindOf(f.name, f.dir);
+      if (f.dir) list.push({ label: T('open'), ok: openFocused });
+      else if (kind !== 'archive' && kind !== 'app') list.push({ label: kind === 'video' || kind === 'audio' ? T('play') : T('viewFile'), ok: openFocused });
+      if (!f.dir && kind !== 'archive' && kind !== 'app' && inShare) list.push({ label: T('edit'), ok: function () { openEditor({ net: { id: nf.id, path: absOf(f) } }); } });
+    }
+    if (n) list.push({ label: T('toggleSel'), ok: toggleSel });
+    if (items().length) {
+      list.push({ label: T('selAll'), ok: function () { items().forEach(function (e) { st.sel[selKey(e)] = true; }); safe(renderAll); } });
+      list.push({ label: T('selInvert'), ok: function () { items().forEach(function (e) { var k = selKey(e); if (st.sel[k]) delete st.sel[k]; else st.sel[k] = true; }); safe(renderAll); } });
+    }
+    if (nsel) list.push({ label: T('selNone'), ok: function () { st.sel = {}; safe(renderAll); } });
+    if (n && inShare) {
+      list.push({ label: T('copy'), cls: 'sep', ok: function () { clipFrom('copy', its); } });
+      list.push({ label: T('cut'), ok: function () { clipFrom('cut', its); } });
+    }
+    if (st.clip && inShare) list.push({ label: T('paste'), cls: 'primary', ok: paste });
+    if (st.clip) list.push({ label: T('clearClip'), ok: function () { st.clip = null; safe(renderAll); } });
+    if (f && inShare) list.push({ label: T('rename'), ok: function () { renameItem(f); } });
+    if (n && inShare) list.push({ label: T('del'), cls: 'danger', ok: function () {
+      confirmBox(T('netDelTitle', { n: n === 1 ? '“' + its[0].name + '”' : cnt(n) }), T('netDelText'), T('del'), function (y) {
+        if (!y) return;
+        startTask({ type: 'netdelete', net: nf.id, paths: its.map(absOf) });
+        st.sel = {};
+      }, true);
+    } });
+    if (inShare) list.push({ label: T('newFolder'), cls: 'sep', ok: function () { newItem(false); } });
+    if (f) list.push({ label: T('props'), ok: function () { properties(f); } });
+    list.push({ label: st.filter ? T('clearFilter') : T('filter'), ok: st.filter ? clearFilter : askFilter });
+    list.push({ label: T('sortView'), ok: sortDialog });
+    list.push({ label: T('refresh'), ok: function () { reload(); } });
+    if (sv && (atTop || st.error)) {
+      list.push({ label: T('netEdit'), cls: 'sep', ok: function () { serverDialog(sv); } });
+      if (sv.type === 'sftp') {
+        list.push({ label: T('netTrust'), ok: function () { saveServer({ id: sv.id, type: sv.type, host: sv.host, port: sv.port, user: sv.user, name: sv.name, trustNewKey: true }); } });
+        list.push({ label: T('netKey'), ok: showSshKey });
+      }
+      list.push({ label: T('netRemove'), cls: 'danger', ok: function () { removeServer(sv); } });
+    }
+    showModal({ title: title || (sv ? sv.name : ''), items: list });
+  }
+
+  function loadServers(cb) {
+    call('netServers', {}, function (r) {
+      if (r.returnValue) { st.servers = r.servers || []; safe(renderSide); }
+      if (cb) cb();
+    });
+  }
+  // Add or edit a server. sv: a saved server, or a prefill like { type, host, name }, or null.
+  function serverDialog(sv, err) {
+    sv = sv || {};
+    var editing = !!sv.id, types = [['smb', 'SMB (Windows, NAS, Samba)'], ['sftp', 'SFTP (SSH)']];
+    showModal({ title: editing ? T('netTitleEdit', { n: sv.name }) : T('netTitleAdd'), wide: true, note: T('netPassNote'),
+      text: err ? '<span style="color:#ff9aae">' + esc(err) + '</span>' : '',
+      items: [
+        { choices: types, value: sv.type === 'sftp' ? 1 : 0, label: T('netType'), key: 'type' },
+        { input: true, label: T('netHost'), value: sv.host || '', key: 'host' },
+        { input: true, label: T('netUser') + ' / SFTP: ' + T('netUserSftp'), value: sv.user || '', key: 'user' },
+        { input: true, label: editing && sv.hasPass ? T('netPassKeep') : T('netPass'), value: '', key: 'pass', password: true },
+        { input: true, label: T('netName'), value: sv.name && sv.name !== sv.host ? sv.name : '', key: 'name' },
+        { input: true, label: T('netPort'), value: sv.port ? String(sv.port) : '', key: 'port' },
+        { input: true, label: T('netDomain'), value: sv.domain || '', key: 'domain' },
+        { label: T('netSaveBtn'), cls: 'primary', ok: function (v) {
+          var input = { type: v.type, host: v.host, user: v.user, pass: v.pass, name: v.name, port: v.port, domain: v.domain };
+          if (editing) input.id = sv.id;
+          saveServer(input, function (e) { serverDialog({ id: sv.id, hasPass: sv.hasPass, type: v.type, host: v.host, user: v.user, name: v.name || sv.name, port: v.port, domain: v.domain }, e); });
+        } },
+        { label: T('cancel'), ok: function () {} }
+      ], idx: sv.host ? 2 : 0 });
+  }
+  function saveServer(input, onError) {
+    toast(T('netChecking', { n: input.host }));
+    call('netSave', { server: input }, function (r) {
+      if (!r.returnValue) { if (onError) onError(errText(r)); else toast(errText(r), true); return; }
+      toast(T('netSaved', { n: r.server.name }));
+      loadServers(function () {
+        go({ path: '/', net: { id: r.server.id, path: r.server.type === 'sftp' ? r.server.home || '' : '' } });
+        st.zone = 'list'; safe(renderAll);
+      });
+    }, 'netSave');
+  }
+  function removeServer(sv) {
+    confirmBox(T('netRemoveTitle', { n: sv.name }), T('netRemoveText'), T('netRemove'), function (y) {
+      if (!y) return;
+      call('netRemove', { id: sv.id }, function (r) {
+        if (!r.returnValue) return toast(errText(r), true);
+        st.servers = r.servers || [];
+        if (st.loc && st.loc.net && st.loc.net.id === sv.id) { var p = currentRoot(); go({ path: p.path }); }
+        safe(renderAll);
+      });
+    }, true);
+  }
+  function findServers() {
+    showModal({ title: T('netFind'), text: esc(T('netScanning')), items: [{ label: T('cancel'), ok: function () {} }], scan: true });
+    call('netScan', {}, function (r) {
+      if (!modal || !modal.scan) return;
+      var hosts = r.returnValue ? r.hosts || [] : [];
+      var list = hosts.map(function (h) {
+        return { label: h.name || h.ip, hint: h.name ? h.ip : '', ok: function () { serverDialog({ type: 'smb', host: h.ip, name: h.name || '' }); } };
+      });
+      list.push({ label: T('netAdd'), cls: 'sep', ok: function () { serverDialog(null); } });
+      list.push({ label: T('close'), ok: function () {} });
+      showModal({ title: T('netFound'), text: hosts.length ? '' : esc(r.returnValue ? T('netNoneFound') : errText(r)), items: list });
+    }, 'netScan');
+  }
+  function showSshKey() {
+    call('netKey', {}, function (r) {
+      if (!r.returnValue) return toast(errText(r), true);
+      showModal({ title: T('netKey'), wide: true, text: esc(T('netKeyText')) + '<pre style="white-space:pre-wrap;word-break:break-all;font-size:21px;margin-top:14px">' + esc(r.pubkey) + '</pre>',
+        items: [{ label: T('close'), cls: 'primary', ok: function () {} }] });
+    });
+  }
+
+  // ---------- continue watching ----------
+  function refKey(ref) { return ref.net ? 'n:' + ref.net.id + ':' + ref.net.path : ref.archive ? 'a:' + ref.archive + '#' + ref.inner : 'f:' + ref.path; }
+  function saveResume(ref, name, t, d) {
+    if (!cfg.resume || !ref || !d || !isFinite(d)) return;
+    var k = refKey(ref);
+    if (t < 30 || t > d - 30 || t > d * 0.95) delete st.resume[k];
+    else st.resume[k] = { t: Math.floor(t), d: Math.floor(d), when: Date.now(), name: name, ref: ref };
+    var keysList = keys(st.resume);
+    if (keysList.length > 40) {
+      keysList.sort(function (a, b) { return st.resume[a].when - st.resume[b].when; });
+      keysList.slice(0, keysList.length - 40).forEach(function (k2) { delete st.resume[k2]; });
+    }
+    store.set('resume', st.resume);
+  }
+  function showContinue() {
+    rememberFocus();
+    st.mode = 'results'; st.sel = {}; st.fi = 0; st.top = 0; st.zone = 'list';
+    var list = keys(st.resume).map(function (k) { return st.resume[k]; }).filter(function (r) { return !r.ref.net || serverById(r.ref.net.id); });
+    list.sort(function (a, b) { return b.when - a.when; });
+    st.results = { title: T('continueW'), kind: 'continueW', note: '', items: list.map(function (r) {
+      var p = r.ref.net ? r.ref.net.path : r.ref.archive ? r.ref.archive : r.ref.path;
+      return { name: r.name, parent: r.ref.net ? C.netParent(p) : C.parent(p), dir: false, size: 0, when: r.when, ref: r.ref, resumeAt: r.t, dur: r.d };
+    }) };
+    if (!list.length) st.results.empty = T('continueNone');
+    safe(renderAll);
+  }
+
   function toggleSel() {
     var src = items(), e = src[st.fi];
     if (!e) return;
@@ -676,14 +952,33 @@
   function clipFrom(mode, its) {
     if (mode === 'extract') {
       st.clip = { mode: 'extract', archive: st.loc.arc.file, base: st.loc.arc.inner || '', password: st.loc.arc.password || '', entries: its.map(absOf), names: its.map(function (e) { return e.name; }), count: its.length };
-    } else st.clip = { mode: mode, items: its.map(absOf), names: its.map(function (e) { return e.name; }), count: its.length };
+    } else st.clip = { mode: mode, items: its.map(absOf), names: its.map(function (e) { return e.name; }), count: its.length, net: st.loc && st.loc.net ? st.loc.net.id : null };
     st.sel = {};
     safe(renderAll);
   }
 
   function paste() {
-    var c = st.clip, dest = st.loc.path;
+    var c = st.clip;
     if (!c) return;
+    var nf = netFolder();
+    if (nf) {
+      if (c.net || c.mode === 'extract') return toast(T('netNoMix'));
+      return askConflict({ net: nf }, c.names, function (policy) {
+        if (!policy) return;
+        startTask({ type: 'netput', items: c.items, net: nf.id, dir: nf.path, onConflict: policy, move: c.mode === 'cut' });
+        if (c.mode !== 'copy') st.clip = null;
+        safe(renderAll);
+      });
+    }
+    var dest = st.loc.path;
+    if (c.net) {
+      return askConflict(dest, c.names, function (policy) {
+        if (!policy) return;
+        startTask({ type: 'netget', net: c.net, paths: c.items, dest: dest, onConflict: policy, move: c.mode === 'cut' });
+        if (c.mode !== 'copy') st.clip = null;
+        safe(renderAll);
+      });
+    }
     askConflict(dest, c.names, function (policy) {
       if (!policy) return;
       if (c.mode === 'extract') startTask({ type: 'extract', archive: c.archive, entries: c.entries, base: c.base, password: c.password, dest: dest, onConflict: policy });
@@ -733,7 +1028,7 @@
     var full = absOf(e);
     promptBox(T('rename'), T('renameTo'), e.name, function (v) {
       if (v === null || v === e.name || !v.trim()) return;
-      call('rename', { path: full, name: v.trim() }, function (r) {
+      call('rename', st.loc && st.loc.net ? { net: { id: st.loc.net.id, path: full }, name: v.trim() } : { path: full, name: v.trim() }, function (r) {
         if (!r.returnValue) return toast(errText(r), true);
         reload(v.trim());
       });
@@ -767,10 +1062,10 @@
   function newItem(isFile) {
     promptBox(isFile ? T('newFile') : T('newFolder'), isFile ? T('newFileName') : T('newFolderName'), isFile ? 'notes.txt' : '', function (v) {
       if (!v || !v.trim()) return;
-      call('mkdir', { dir: st.loc.path, name: v.trim(), file: isFile }, function (r) {
+      call('mkdir', st.loc.net ? { net: st.loc.net, name: v.trim() } : { dir: st.loc.path, name: v.trim(), file: isFile }, function (r) {
         if (!r.returnValue) return toast(errText(r), true);
         reload(v.trim());
-        if (isFile) openEditor(r.path);
+        if (isFile) openEditor({ path: r.path });
       });
     }, { selectStem: isFile });
   }
@@ -844,11 +1139,13 @@
   }
   function properties(e) {
     var params, arc = inArchive();
+    var onNet = st.mode === 'dir' && st.loc && st.loc.net;
     if (arc) params = { path: st.loc.arc.file, archive: true, inner: absOf(e), password: st.loc.arc.password || '' };
+    else if (onNet) params = { net: { id: st.loc.net.id, path: absOf(e) }, deep: true };
     else params = { path: absOf(e), deep: true };
     function show(s, busy) {
       var rows = [[T('name'), e.name]];
-      rows.push([T('pPath'), arc ? st.loc.arc.file + ' › ' + (C.parent(absOf(e)) || '/') : C.parent(absOf(e))]);
+      rows.push([T('pPath'), arc ? st.loc.arc.file + ' › ' + (C.parent(absOf(e)) || '/') : onNet ? ((serverById(st.loc.net.id) || {}).name || '') + ' › ' + (C.netParent(absOf(e)) || '/') : C.parent(absOf(e))]);
       rows.push([T('pType'), kindLabel(e, s || e)]);
       rows.push([T('pSize'), busy ? T('calc') : C.size(s ? s.size : e.size) + (s && s.size >= 1024 ? ' (' + s.size + ' bytes)' : '') + (s && s.truncated ? '+' : '')]);
       if (s && s.dir && s.files !== undefined) rows.push([T('pFiles'), T('filesDirs', { f: s.files, d: s.dirs || 0 })]);
@@ -1099,7 +1396,7 @@
 
   // ---------- viewers ----------
   var viewer = null, slideTimer = null;
-  function previewParams(ref) { return ref.archive ? { path: ref.archive, archive: true, inner: ref.inner, password: ref.password || '' } : { path: ref.path }; }
+  function previewParams(ref) { return ref.net ? { net: ref.net } : ref.archive ? { path: ref.archive, archive: true, inner: ref.inner, password: ref.password || '' } : { path: ref.path }; }
   function openViewer(e, ref, kind) {
     stopSlides();
     var v = $('viewer');
@@ -1119,8 +1416,7 @@
           (kind === 'audio' ? '<div class="audioname">' + esc(e.name) + '</div><div class="audiopos"></div>' : '');
         viewer.media = body.querySelector('video');
         viewer.subs = r.subtitles || [];
-        viewer.media.onended = function () { if (viewer && viewer.kind === 'audio') viewerStep(1); };
-        if (kind === 'audio') viewer.media.ontimeupdate = function () { var p = body.querySelector('.audiopos'); if (p && viewer && viewer.media) p.textContent = clock(viewer.media.currentTime) + ' / ' + clock(viewer.media.duration); };
+        watchMedia(viewer, body);
       } else if (kind === 'text') {
         var xhr = new XMLHttpRequest(), LIMIT = 256 * 1024;
         xhr.open('GET', r.url + '&n=' + LIMIT, true);
@@ -1135,6 +1431,12 @@
       } else body.innerHTML = '<div class="msg">' + esc(e.name) + '</div>';
     });
   }
+  // How to open an entry of the folder that is shown.
+  function refFor(e) {
+    if (st.loc.net) return { net: { id: st.loc.net.id, path: C.netJoin(st.loc.net.path, e.name) } };
+    if (st.loc.arc) return { archive: st.loc.arc.file, inner: C.join(st.loc.arc.inner || '', e.name), password: st.loc.arc.password };
+    return { path: C.join(st.loc.path, e.name) };
+  }
   function clock(s) { s = Math.floor(+s || 0); var m = Math.floor(s / 60); s = s % 60; return m + ':' + (s < 10 ? '0' : '') + s; }
   function applyImage() {
     if (!viewer || !viewer.img) return;
@@ -1144,7 +1446,11 @@
   function closeViewer() {
     stopSlides();
     if (!viewer) return;
-    if (viewer.media) { try { viewer.media.pause(); viewer.media.removeAttribute('src'); viewer.media.load(); } catch (x) {} }
+    stopWatch(viewer);
+    if (viewer.media) {
+      if (viewer.kind === 'video') saveResume(viewer.ref, viewer.e.name, viewer.media.currentTime, viewer.media.duration);
+      try { viewer.media.pause(); viewer.media.removeAttribute('src'); viewer.media.load(); } catch (x) {}
+    }
     viewer = null;
     $('viewer').className = ''; $('viewer').innerHTML = '';
   }
@@ -1152,6 +1458,8 @@
   // Next/previous picture or song in the same folder.
   function viewerStep(d) {
     if (!viewer || st.mode !== 'dir') return;
+    if (viewer.media && viewer.kind === 'video') saveResume(viewer.ref, viewer.e.name, viewer.media.currentTime, viewer.media.duration);
+    stopWatch(viewer);
     var want = viewer.kind, list = st.list, i = st.fi;
     for (var k = 0; k < list.length; k++) {
       i = (i + d + list.length) % list.length;
@@ -1160,22 +1468,29 @@
     if (i === st.fi) return;
     st.fi = i; fixScroll(); safe(renderList);
     var e = list[i], slides = !!slideTimer;
-    if (st.loc.arc) openViewer(e, { archive: st.loc.arc.file, inner: C.join(st.loc.arc.inner || '', e.name), password: st.loc.arc.password }, want);
-    else openViewer(e, { path: C.join(st.loc.path, e.name) }, want);
+    openViewer(e, refFor(e), want);
     if (slides) slideTimer = setInterval(function () { viewerStep(1); }, 5000);
   }
   function viewerKey(k) {
     var m = viewer.media;
+    if (viewer.upNext !== null && viewer.upNext !== undefined) {
+      if (k === K.OK) { var nx = viewer.upNext; cancelUpNext(); playNext(nx); }
+      else if (k === K.BACK || k === K.ESC || k === K.BKSP) cancelUpNext();
+      return;
+    }
     if (k === K.BACK || k === K.ESC || k === K.BKSP || k === K.STOP) { closeViewer(); return; }
     if (m) {
-      if (k === K.OK || k === K.PLAYPAUSE || k === K.PLAY || k === K.PAUSE) { if (m.paused) m.play(); else m.pause(); }
-      else if (k === K.RIGHT || k === K.FF) seek(m, 10);
-      else if (k === K.LEFT || k === K.RW) seek(m, -10);
+      if (k === K.OK || k === K.PLAYPAUSE || k === K.PLAY || k === K.PAUSE) {
+        if (m.paused) { viewer.userPaused = false; m.play(); } else { viewer.userPaused = true; m.pause(); }
+      }
+      else if (k === K.RIGHT || k === K.FF) seekHeld(m, k, 1);
+      else if (k === K.LEFT || k === K.RW) seekHeld(m, k, -1);
       else if (k === K.UP) seek(m, 60);
       else if (k === K.DOWN) seek(m, -60);
-      else if ((k === K.CHUP || k === K.PGUP) && viewer.kind === 'audio') viewerStep(-1);
-      else if ((k === K.CHDN || k === K.PGDN) && viewer.kind === 'audio') viewerStep(1);
+      else if (k === K.CHUP || k === K.PGUP) viewerStep(-1);
+      else if (k === K.CHDN || k === K.PGDN) viewerStep(1);
       else if (k === K.YELLOW) toggleSubs(m);
+      else if (k === K.RED) nextAudio(m);
       return;
     }
     if (viewer.pre) {
@@ -1200,6 +1515,106 @@
     else if (k === K.LEFT || k === K.UP || k === K.CHUP) viewerStep(-1);
   }
   function seek(m, s) { try { m.currentTime = Math.max(0, Math.min((m.duration || 1e9) - 1, m.currentTime + s)); } catch (x) {} }
+  // Holding Left or Right seeks further the longer it is held: 10 s, then 30 s, then 2 minutes per step.
+  var held = { key: 0, at: 0, n: 0 };
+  function seekHeld(m, k, dir) {
+    var now = Date.now();
+    if (held.key === k && now - held.at < 450) held.n++; else held.n = 0;
+    held.key = k; held.at = now;
+    var step = held.n < 6 ? 10 : held.n < 16 ? 30 : 120;
+    seek(m, dir * step);
+    toast((dir > 0 ? '+' : '−') + (step < 60 ? step + ' s' : step / 60 + ' min') + ' · ' + clock(m.currentTime) + ' / ' + clock(m.duration));
+  }
+  // Red: the next audio track, where the TV's browser lets apps choose (videos with several languages).
+  function nextAudio(m) {
+    var at = m.audioTracks;
+    if (!at || at.length === undefined) return toast(T('audioNone'));
+    if (at.length < 2) return toast(T('audioOne'));
+    var cur = 0;
+    for (var i = 0; i < at.length; i++) if (at[i].enabled) cur = i;
+    var next = (cur + 1) % at.length;
+    for (var j = 0; j < at.length; j++) at[j].enabled = j === next;
+    var tr = at[next];
+    toast(T('audioTrack', { n: tr.label || tr.language || String(next + 1) }));
+  }
+
+  // Video and music: resume, Up next, and recovery when playback gets stuck or the TV pauses it by itself.
+  function watchMedia(v, body) {
+    var m = v.media, kind = v.kind;
+    v.lastT = -1; v.sameFor = 0; v.retries = 0; v.userPaused = false;
+    m.addEventListener('loadedmetadata', function () {
+      if (v.resumeAt) { try { m.currentTime = v.resumeAt; } catch (e) {} v.resumeAt = 0; return; }
+      if (v.started) return;
+      v.started = true;
+      var r = kind === 'video' && cfg.resume ? st.resume[refKey(v.ref)] : null;
+      if (r && r.t > 30 && (!m.duration || r.t < m.duration - 30)) { try { m.currentTime = r.t; } catch (e) {} toast(T('resumeFrom', { t: clock(r.t) })); }
+    }, false);
+    m.addEventListener('ended', function () {
+      if (viewer !== v) return;
+      if (kind === 'audio') return viewerStep(1);
+      saveResume(v.ref, v.e.name, m.duration, m.duration);
+      startUpNext(v);
+    }, false);
+    m.addEventListener('pause', function () {
+      // The TV sometimes pauses by itself (an input change, a notice). Go on unless the user paused.
+      if (viewer !== v || v.userPaused || m.ended) return;
+      setTimeout(function () { if (viewer === v && m.paused && !v.userPaused && !m.ended && !v.upNext) { try { m.play(); } catch (e) {} } }, 1500);
+    }, false);
+    if (kind === 'audio') m.addEventListener('timeupdate', function () { var p = body.querySelector('.audiopos'); if (p) p.textContent = clock(m.currentTime) + ' / ' + clock(m.duration); }, false);
+    v.watch = setInterval(function () {
+      if (viewer !== v) return stopWatch(v);
+      v.ticks = (v.ticks || 0) + 1;
+      if (kind === 'video' && m.currentTime > 0 && v.ticks % 5 === 0) saveResume(v.ref, v.e.name, m.currentTime, m.duration);
+      if (m.paused || m.ended || v.upNext) { v.sameFor = 0; v.lastT = m.currentTime; return; }
+      if (m.currentTime === v.lastT) v.sameFor += 2; else { v.sameFor = 0; v.retries = 0; }
+      v.lastT = m.currentTime;
+      if (v.sameFor < 12) return;
+      // No progress for 12 seconds: load the video again where it was, twice at most.
+      v.sameFor = 0;
+      if (v.retries >= 2) { toast(T('stuckFail'), true); v.retries = 0; return; }
+      v.retries++;
+      toast(T('stuckRetry'));
+      v.resumeAt = m.currentTime;
+      var src = v.url;
+      try { m.src = ''; m.load(); m.src = src; m.load(); m.play(); } catch (e) {}
+    }, 2000);
+  }
+  function stopWatch(v) { if (v && v.watch) { clearInterval(v.watch); v.watch = null; } cancelUpNext(); }
+  // Up next: when a video ends, the next video in the folder starts after a 10-second countdown.
+  function nextVideo() {
+    if (st.mode !== 'dir') return -1;
+    for (var i = st.fi + 1; i < st.list.length; i++) if (!st.list[i].dir && C.kindOf(st.list[i].name) === 'video') return i;
+    return -1;
+  }
+  function startUpNext(v) {
+    var i = nextVideo();
+    if (i < 0) return;
+    var e = st.list[i], left = 10, box = document.createElement('div');
+    box.className = 'upnext';
+    $('viewer').appendChild(box);
+    function paint() { box.innerHTML = '<b>' + esc(T('upNext', { s: left, n: e.name })) + '</b><small>' + esc(T('upNextHint')) + '</small>'; }
+    paint();
+    v.upNext = i; v.upNextBox = box;
+    v.upNextTimer = setInterval(function () {
+      if (viewer !== v) return cancelUpNext();
+      left--;
+      if (left <= 0) { var nx = v.upNext; cancelUpNext(); playNext(nx); return; }
+      paint();
+    }, 1000);
+  }
+  function cancelUpNext() {
+    var v = viewer;
+    if (!v || v.upNext === undefined || v.upNext === null) return;
+    clearInterval(v.upNextTimer);
+    if (v.upNextBox && v.upNextBox.parentNode) v.upNextBox.parentNode.removeChild(v.upNextBox);
+    v.upNext = null; v.upNextBox = null;
+  }
+  function playNext(i) {
+    if (i === null || i === undefined || !st.list[i]) return;
+    stopWatch(viewer);
+    st.fi = i; fixScroll(); safe(renderList);
+    openViewer(st.list[i], refFor(st.list[i]), 'video');
+  }
   function toggleSubs(m) {
     var tr = m.textTracks;
     if (!tr || !tr.length) return;
@@ -1212,24 +1627,27 @@
 
   // ---------- text editor ----------
   var editor = null;
-  function openEditor(file) {
-    call('readText', { path: file }, function (r) {
+  // ref: { path } on the TV or { net: { id, path } } on a server.
+  function openEditor(ref) {
+    if (typeof ref === 'string') ref = { path: ref };
+    var file = ref.net ? ref.net.path : ref.path;
+    call('readText', ref.net ? { net: ref.net } : { path: ref.path }, function (r) {
       if (!r.returnValue) return toast(r.errorCode === 'TOO_LARGE' ? T('tooLargeEdit') : r.errorCode === 'BINARY' ? T('binary') : errText(r), true);
-      addRecent(file);
+      addRecent(ref);
       var v = $('viewer');
       v.className = 'show';
       v.innerHTML = '<div class="vhead">' + esc(T('editTitle', { n: C.base(file) })) + '<small>' + esc(T('editHelp')) + '</small></div><div class="vbody"><textarea id="edit" spellcheck="false"></textarea></div>' +
         (!r.utf8 ? '<div class="vnote">' + esc(T('readOnlyEnc')) + '</div>' : '');
       var ta = $('edit');
       ta.value = r.text;
-      editor = { file: file, ta: ta, orig: r.text };
+      editor = { file: file, ref: ref, ta: ta, orig: r.text };
       try { ta.focus(); ta.setSelectionRange(0, 0); ta.scrollTop = 0; } catch (e) {}
     });
   }
   function closeEditor() { editor = null; $('viewer').className = ''; $('viewer').innerHTML = ''; safe(renderAll); }
   function saveEditor(cb) {
     var ed = editor;
-    call('writeText', { path: ed.file, text: ed.ta.value }, function (r) {
+    call('writeText', ed.ref.net ? { net: ed.ref.net, text: ed.ta.value } : { path: ed.ref.path, text: ed.ta.value }, function (r) {
       if (!r.returnValue) return toast(errText(r), true);
       ed.orig = ed.ta.value; toast(T('saved'));
       if (cb) cb();
@@ -1260,6 +1678,11 @@
       { choices: onoff, value: cfg.thumbs ? 1 : 0, label: T('setThumbs'), change: set('thumbs') },
       { choices: onoff, value: cfg.extractToFolder ? 1 : 0, label: T('setExtract'), change: set('extractToFolder') },
       { choices: onoff, value: cfg.hidden ? 1 : 0, label: T('hidden'), change: set('hidden') },
+      { choices: [['dark', T('dark')], ['light', T('light')]], value: cfg.theme === 'light' ? 1 : 0, label: T('setTheme'), change: set('theme') },
+      { choices: onoff, value: cfg.details ? 1 : 0, label: T('setDetails'), change: set('details') },
+      { choices: onoff, value: cfg.collage ? 1 : 0, label: T('setCollage'), change: set('collage') },
+      { choices: onoff, value: cfg.resume ? 1 : 0, label: T('setResume'), change: set('resume') },
+      { choices: onoff, value: cfg.sounds ? 1 : 0, label: T('setSounds'), change: set('sounds') },
       { label: T('setTour'), cls: 'sep', ok: function () { startTour(); } },
       { label: T('setLog'), ok: showLog },
       { label: T('setAbout'), ok: openAbout },
@@ -1421,6 +1844,9 @@
 
   document.addEventListener('keydown', function (ev) {
     var k = ev.keyCode;
+    if (k >= K.LEFT && k <= K.DOWN) beep('move');
+    else if (k === K.OK) beep('ok');
+    else if (k === K.BACK || k === K.ESC) beep('back');
     var inInput = document.activeElement && (document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'TEXTAREA');
     if (tour) { tourKey(k); ev.preventDefault(); return; }
     if (modal) {
@@ -1483,6 +1909,7 @@
       }
       st.info = r;
       subscribe();
+      loadServers();
       loadPlaces(function () {
         var last = store.get('last', null), first = null;
         st.places.forEach(function (p) { if (!first && p.kind === 'usb') first = p; });
@@ -1500,5 +1927,5 @@
     setInterval(function () { if (st.loc && !st.loc.arc && st.mode === 'dir' && !st.error) store.set('last', st.loc.path); }, 5000);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, false); else start();
-  window.__pouch = { st: st, cfg: cfg, go: go, startTour: startTour, tour: function () { return tour; } };
+  window.__pouch = { st: st, cfg: cfg, go: go, startTour: startTour, tour: function () { return tour; }, viewer: function () { return viewer; }, saveResume: saveResume };
 })();

@@ -113,7 +113,24 @@
     return out;
   }
 
-  function locKey(loc) { return loc.arc ? loc.arc.file + '::' + (loc.arc.inner || '') : loc.path; }
+  function locKey(loc) { return loc.net ? 'net:' + loc.net.id + ':' + (loc.net.path || '') : loc.arc ? loc.arc.file + '::' + (loc.arc.inner || '') : loc.path; }
+
+  // Network paths: "/" separated for SMB ("Share/folder") and SFTP ("/home/me").
+  function netJoin(dir, name) { return dir ? String(dir).replace(/\/+$/, '') + '/' + name : name; }
+  function netParent(p) {
+    var s = String(p || '').replace(/\/+$/, ''), i = s.lastIndexOf('/');
+    return i < 0 ? '' : i === 0 ? '/' : s.slice(0, i);
+  }
+  function netCrumbs(server, p) {
+    var out = [{ label: server.name || server.host, path: server.type === 'sftp' ? '/' : '' }];
+    var s = String(p || ''), acc = server.type === 'sftp' ? '' : '';
+    s.split('/').forEach(function (seg) {
+      if (!seg) return;
+      acc = server.type === 'sftp' ? acc + '/' + seg : (acc ? acc + '/' + seg : seg);
+      out.push({ label: seg, path: acc });
+    });
+    return out;
+  }
 
   // Keeps entries whose name contains every word of q (case-insensitive).
   function filterBy(list, q) {
@@ -136,6 +153,7 @@
   }
 
   var api = { kindOf: kindOf, size: size, date: date, natural: natural, arrange: arrange, join: join, parent: parent, base: base, stem: stem, ext: ext,
-    isArchive: isArchive, filterBy: filterBy, ago: ago, crumbs: crumbs, locKey: locKey, KINDS: KINDS };
+    isArchive: isArchive, filterBy: filterBy, ago: ago, crumbs: crumbs, locKey: locKey, netJoin: netJoin, netParent: netParent, netCrumbs: netCrumbs,
+    KINDS: KINDS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Core = api;
 })(this);

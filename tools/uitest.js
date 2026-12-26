@@ -21,18 +21,31 @@ var usb = path.join(tmp, 'usb');
 function write(p, s) { mkdirp(path.dirname(p)); fs.writeFileSync(p, s); }
 function mkdirp(d) { if (fs.existsSync(d)) return; mkdirp(path.dirname(d)); fs.mkdirSync(d); }
 write(path.join(usb, 'Movies', 'trip.mp4'), 'x');
+write(path.join(usb, 'Movies', 'walk.mp4'), 'x');
 write(path.join(usb, 'notes.txt'), 'hello from the TV');
 for (var i = 1; i <= 30; i++) write(path.join(usb, 'Photos', 'img' + i + '.jpg'), 'jpg');
 var r = spawnSync(hostZip, ['a', '-tzip', path.join(usb, 'pack.zip'), '.', '-bso0', '-bsp0'], { cwd: path.join(usb, 'Photos') });
 assert.strictEqual(r.status, 0);
 
 process.env.POUCH_TEST_PLACE = usb;
+// Network: the helper and the SFTP test server from sh tools/build-net.sh, when they are there.
+var netHelper = path.join(root, 'service', 'bin', 'pouchnet-host'), sftpBin = path.join(__dirname, 'bin', 'sftp-testserver'), sftpProc = null;
+var SFTP_PORT = 26000 + (process.pid % 3000), remote = path.join(tmp, 'remote');
+if (fs.existsSync(netHelper) && fs.existsSync(sftpBin)) {
+  process.env.POUCH_NET = netHelper;
+  process.env.POUCH_DATA = path.join(tmp, 'data');
+  write(path.join(remote, 'Shows', 'ep1.mkv'), 'remote video');
+  sftpProc = require('child_process').spawn(sftpBin, ['-addr', '127.0.0.1:' + SFTP_PORT, '-user', 'tv', '-pass', 'secret', '-key', path.join(tmp, 'hostkey')]);
+}
 var Service = require('webos-service');
 Service.fakes['luna://com.webos.service.pdm/getAttachedStorageDeviceList'] = function () { return { returnValue: true }; };
 require(path.join(root, 'service', 'index.js'));
 
 var html = fs.readFileSync(path.join(root, 'app', 'index.html'), 'utf8').replace(/<script src="[^"]+"><\/script>/g, '');
-var dom = new JSDOM(html, { runScripts: 'outside-only', pretendToBeVisual: true, url: 'http://localhost/' });
+// jsdom has no media playback; its "not implemented" notes for play/pause/load are expected here.
+var vc = new (require('jsdom').VirtualConsole)();
+vc.on('jsdomError', function (e) { if (!/Not implemented/.test(e.message)) console.error(e.stack || e.message); });
+var dom = new JSDOM(html, { runScripts: 'outside-only', pretendToBeVisual: true, url: 'http://localhost/', virtualConsole: vc });
 var win = dom.window;
 win.PalmServiceBridge = function () {};
 win.PalmServiceBridge.prototype.call = function (uri, params) {
@@ -53,6 +66,7 @@ function allNames() { return win.__pouch.st.list.map(function (e) { return e.nam
 function focused() { var n = $('#rows .row.focus .nm'); return n ? n.textContent : ''; }
 function sideFocused() { var n = $('#sidein .sitem.focus b'); return n ? n.textContent : ''; }
 function sideTo(label) {
+  for (var j = 0; j < 60 && sideFocused() !== label; j++) key(K.UP);
   for (var i = 0; i < 60 && sideFocused() !== label; i++) key(K.DOWN);
   assert.strictEqual(sideFocused(), label);
 }
@@ -62,6 +76,17 @@ function focusName(name) {
   while (cur < idx) { key(K.DOWN); cur++; }
   while (cur > idx) { key(K.UP); cur--; }
   assert.strictEqual(focused(), name);
+}
+// Sets a left/right choice in the open dialog to the wanted value.
+function pickModalChoice(label, value) {
+  var nodes = win.document.querySelectorAll('#modal .mi'), idx = -1;
+  for (var i = 0; i < nodes.length; i++) { var sp = nodes[i].querySelector('span'); if (sp && sp.textContent === label) idx = i; }
+  assert.ok(idx >= 0, 'no choice ' + label);
+  var cur = +$('#modal .mi.focus').getAttribute('data-i');
+  while (cur < idx) { key(K.DOWN); cur = +$('#modal .mi.focus').getAttribute('data-i'); }
+  while (cur > idx) { key(K.UP); cur = +$('#modal .mi.focus').getAttribute('data-i'); }
+  for (var n = 0; n < 4 && text('#mi' + idx) !== value; n++) key(K.RIGHT);
+  assert.strictEqual(text('#mi' + idx), value);
 }
 function menuLabels() { return Array.prototype.map.call(win.document.querySelectorAll('#modal .mi'), function (n) { return n.firstChild.textContent; }); }
 function until(fn, cb, label) {
@@ -88,7 +113,7 @@ var steps = [
   ['first launch shows the tour; OK moves on, Back ends it and it stays closed', function (next) {
     until(function () { return $('#tour.show'); }, function () {
       assert.strictEqual(text('#tourbox h2'), 'Welcome to Pouch');
-      assert.ok(/Step 1 of 9/.test(text('#tourbox .step')), text('#tourbox .step'));
+      assert.ok(/Step 1 of 10/.test(text('#tourbox .step')), text('#tourbox .step'));
       key(K.OK);
       assert.strictEqual(text('#tourbox h2'), 'Places and tools');
       key(K.OK); key(K.OK);
@@ -268,6 +293,86 @@ var steps = [
       }, 'stopped');
     }, 'sharing on: ' + text('#toast') + ' / ' + JSON.stringify(win.__pouch.st.share));
   }],
+  ['Settings: details panel and light theme', function (next) {
+    key(K.LEFT); sideTo('Settings'); key(K.OK);
+    pickModalChoice('Details panel next to the list', 'On');
+    pickModalChoice('Theme', 'Light');
+    key(K.BACK); key(K.RIGHT);
+    assert.ok(/\bdetails\b/.test(win.document.body.className) && /\blight\b/.test(win.document.body.className), win.document.body.className);
+    assert.strictEqual(text('#details .dname'), focused());
+    key(K.DOWN);
+    assert.strictEqual(text('#details .dname'), focused());
+    key(K.LEFT); sideTo('Settings'); key(K.OK);
+    pickModalChoice('Details panel next to the list', 'Off');
+    pickModalChoice('Theme', 'Dark');
+    key(K.BACK); key(K.RIGHT);
+    assert.ok(!/\b(details|light)\b/.test(win.document.body.className));
+    next();
+  }],
+  ['Grid view shows a picture collage for a folder with photos', function (next) {
+    key(K.ZERO);
+    until(function () { return win.document.querySelectorAll('#rows .tile .collage').length >= 1; }, function () {
+      key(K.ZERO);
+      next();
+    }, 'collage');
+  }],
+  ['Video: resume point, Continue watching, faster seeking, Up next', function (next) {
+    win.__pouch.saveResume({ path: path.join(usb, 'Movies', 'trip.mp4') }, 'trip.mp4', 100, 1000);
+    key(K.LEFT); sideTo('Continue watching'); key(K.OK);
+    var r = win.__pouch.st.results;
+    assert.strictEqual(r.kind, 'continueW');
+    assert.strictEqual(r.items[0].name, 'trip.mp4');
+    assert.ok(/1:40 \/ 16:40/.test(text('#rows')), text('#rows'));
+    key(K.BACK);
+    until(function () { return win.__pouch.st.mode === 'dir' && !win.__pouch.st.loading; }, function () {
+      focusName('Movies'); key(K.OK);
+      until(function () { return allNames().indexOf('trip.mp4') >= 0; }, function () {
+        focusName('trip.mp4'); key(K.OK);
+        until(function () { return win.__pouch.viewer() && win.__pouch.viewer().media; }, function () {
+          var v = win.__pouch.viewer();
+          for (var i = 0; i < 8; i++) key(K.RIGHT);
+          assert.ok(/^\+30 s/.test(text('#toast')), 'held Right steps 30 s: ' + text('#toast'));
+          v.media.dispatchEvent(new win.Event('ended'));
+          assert.ok(/Up next in 10 s: walk\.mp4/.test(text('#viewer .upnext')), text('#viewer') + ' / toast: ' + text('#toast') + ' / upNext ' + v.upNext + ' fi ' + win.__pouch.st.fi + ' ' + allNames().join(','));
+          key(K.BACK);
+          assert.ok(!$('#viewer .upnext'), 'Back keeps the video and closes Up next');
+          key(K.BACK);
+          assert.ok(!$('#viewer.show'));
+          key(K.BACK);
+          until(function () { return focused() === 'Movies'; }, next, 'back from Movies');
+        }, 'video open');
+      }, 'Movies listed');
+    }, 'back to the drive');
+  }],
+  ['Network: add an SFTP server, browse it, copy a file to the TV', function (next) {
+    if (!sftpProc) { console.log('     (skipped: run sh tools/build-net.sh)'); return next(); }
+    key(K.LEFT); sideTo('Add a server'); key(K.OK);
+    assert.strictEqual(text('#modal .mtitle'), 'Add a server');
+    key(K.RIGHT); // type: SFTP
+    win.document.getElementById('mi1').value = '127.0.0.1';
+    win.document.getElementById('mi2').value = 'tv';
+    win.document.getElementById('mi3').value = 'secret';
+    win.document.getElementById('mi4').value = 'Test box';
+    win.document.getElementById('mi5').value = String(SFTP_PORT);
+    pickMenu('Connect and save');
+    until(function () { return win.__pouch.st.loc.net && !win.__pouch.st.loading && allNames().length; }, function () {
+      assert.ok(/Test box/.test(text('#crumb')), text('#crumb'));
+      win.__pouch.go({ path: '/', net: { id: win.__pouch.st.loc.net.id, path: remote } });
+      until(function () { return allNames().indexOf('Shows') >= 0 && !win.__pouch.st.loading; }, function () {
+        focusName('Shows'); key(K.OK);
+        until(function () { return allNames().indexOf('ep1.mkv') >= 0; }, function () {
+          key(K.BLUE); pickMenu('Copy');
+          var items = Array.prototype.map.call(win.document.querySelectorAll('#side .sitem b'), function (n) { return n.textContent; });
+          assert.ok(items.indexOf('Test box') >= 0, items.join(','));
+          key(K.LEFT); sideTo('USB drive 1'); key(K.OK);
+          until(function () { return !win.__pouch.st.loc.net && !win.__pouch.st.loading && allNames().indexOf('Movies') >= 0; }, function () {
+            key(K.BLUE); pickMenu('Paste here');
+            until(function () { return fs.existsSync(path.join(usb, 'ep1.mkv')) && fs.readFileSync(path.join(usb, 'ep1.mkv'), 'utf8') === 'remote video'; }, next, 'copied from the server');
+          }, 'back on the drive');
+        }, 'remote folder');
+      }, 'remote listed');
+    }, 'server saved');
+  }],
   ['Help lists the keys and can start the tour again', function (next) {
     key(K.LEFT); sideTo('Help'); key(K.OK);
     assert.ok(/Yellow/.test(text('#modal')) && /Blue/.test(text('#modal')), text('#modal'));
@@ -281,7 +386,7 @@ var steps = [
 
 var n = 0;
 (function run() {
-  if (n >= steps.length) { console.log(steps.length + '/' + steps.length + ' UI steps passed (files in ' + tmp + ')'); process.exit(0); }
+  if (n >= steps.length) { if (sftpProc) sftpProc.kill(); console.log(steps.length + '/' + steps.length + ' UI steps passed (files in ' + tmp + ')'); process.exit(0); }
   var s = steps[n++];
   try {
     s[1](function () { console.log('ok   ' + s[0]); setTimeout(run, 0); });

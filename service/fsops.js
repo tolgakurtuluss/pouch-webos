@@ -98,14 +98,16 @@ function measure(paths, opts, cb) {
 function cancelErr() { var e = new Error('cancelled'); e.code = 'CANCELLED'; return e; }
 
 // "name (2).ext" until the name is free in dir.
-function freeName(dir, name) {
-  if (!exists(path.join(dir, name))) return name;
+function freeName(dir, name) { return freeNameBy(function (n) { return exists(path.join(dir, n)); }, name); }
+// The same, with any test for "is this name taken" (also used for network folders).
+function freeNameBy(taken, name) {
+  if (!taken(name)) return name;
   var dot = name.lastIndexOf('.'), base = name, ext = '';
   if (dot > 0) { base = name.slice(0, dot); ext = name.slice(dot); }
   if (/\.tar$/i.test(base)) { ext = base.slice(-4) + ext; base = base.slice(0, -4); }
   for (var i = 2; i < 10000; i++) {
     var n = base + ' (' + i + ')' + ext;
-    if (!exists(path.join(dir, n))) return n;
+    if (!taken(n)) return n;
   }
   return base + ' (' + Date.now() + ')' + ext;
 }
@@ -350,6 +352,7 @@ module.exports = {
   list: list,
   measure: measure,
   freeName: freeName,
+  freeNameBy: freeNameBy,
   inside: inside,
   copyTree: copyTree,
   removeTree: removeTree,

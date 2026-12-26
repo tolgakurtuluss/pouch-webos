@@ -4,17 +4,18 @@
 
 <p align="center"><b>A file manager and archive viewer for LG webOS TVs, made for the remote control.</b></p>
 
-Pouch lets you browse USB drives and the TV's own storage, open ZIP, 7z and TAR archives like folders, move files between your phone and the TV over Wi-Fi, and copy, move, rename, delete or restore files, all from the couch with the arrow keys and OK.
+Pouch lets you browse USB drives, the TV's own storage and the shared folders of your computers and NAS, open ZIP, 7z and TAR archives like folders, play videos where they stopped, move files between your phone and the TV over Wi-Fi, and copy, move, rename, delete or restore files, all from the couch with the arrow keys and OK.
 
 It follows the idea of [Fluffy](https://github.com/mlm-games/fluffy), the TV-friendly file manager for Android TV, but it is a new app written from scratch for webOS: a web app for the screen and a small Node.js service that does the file work, with the official 7-Zip program for archives.
 
-> **Status: 0.2.0.** 0.1.1 runs on a real TV (webOS 5). 0.2.0 is a rewrite of the app with many new features; it is tested on a computer (service tests on Node.js 0.10, 0.12, 8.12, 12, 20 and 22, both ARM 7-Zip builds under qemu, and an 18-step UI walk-through in jsdom) but not yet on a TV. Reports are very welcome.
+> **Status: 0.3.0.** 0.1.1 runs on a real TV (webOS 5). 0.2.0 rewrote the app and 0.3.0 adds network folders and a better video player; both are tested on a computer (service tests on Node.js 0.10 to 22, network tests against real Samba and SFTP servers, the ARM builds of 7-Zip and the network helper under qemu, and a 22-step UI walk-through in jsdom) but not yet on a TV. Reports are very welcome.
 
 ## Features
 
 **Browsing**
 - **Places:** USB drives (with their names and free space), the TV's storage (`/media/internal`), the developer storage (`/media/developer`) and the whole file system.
-- **List or grid view** (key `0`), with picture thumbnails taken from the photo's own EXIF preview, so the TV never decodes a 12-megapixel photo just for a tile.
+- **List or grid view** (key `0`), with picture thumbnails taken from the photo's own EXIF preview, so the TV never decodes a 12-megapixel photo just for a tile, and a 2 x 2 collage of the pictures inside each folder.
+- **Details panel** next to the list (Settings), **light or dark theme**, and quiet **interface sounds** that can be turned off.
 - **Folder item counts**, sizes and dates; sort by name (natural order), size, date or type; folders first; hidden files on or off.
 - **Bookmarks** for any folder, and **Recent** files.
 - **Library:** all pictures, videos, music, documents, archives or apps on a drive in one list.
@@ -35,9 +36,17 @@ It follows the idea of [Fluffy](https://github.com/mlm-games/fluffy), the TV-fri
 - **Create** ZIP or 7z archives, with an optional password (ZIP: AES-256; 7z: AES-256 with hidden file names). Three levels: fast, normal, best.
 - **Password-protected archives:** Pouch asks for the password and checks it before extracting, so a wrong password leaves no empty files behind.
 
+**Network folders**
+- **SMB:** the shared folders of Windows PCs, Macs, NAS boxes and Samba servers, as a guest or with a user name and password (SMB 2 and 3, with signing).
+- **SFTP:** any SSH server, with a password or with Pouch's own key (Menu › Pouch's SSH key shows the line for `authorized_keys`). Pouch remembers each server's key and warns when it changes.
+- **Find servers:** Pouch looks for computers with shared folders on the home network and shows their names.
+- Browse, play, view and edit text on the server; copy or move files both ways between the server and the TV; rename, make folders and delete.
+- Saved servers stay on the TV in Pouch's own folder (`network.json`, readable only by Pouch). Passwords are stored there in plain text, so use an account meant for the TV.
+
 **Media**
+- **Video:** continues where it stopped (**Continue watching** in the side panel lists them), **Up next** starts the next video in the folder after a 10-second countdown, holding Left or Right seeks in growing steps (10 s, 30 s, 2 min), Red switches the audio track where the TV allows it, and a video that stops moving for 12 seconds is loaded again where it was.
+- **Subtitles:** a `.srt`, `.vtt`, `.ass` or `.ssa` file with the same name is loaded on its own, in UTF-8, UTF-16, Turkish (Windows-1254) or Cyrillic (Windows-1251); Yellow switches them. Subtitles next to a video on a server work too.
 - **Pictures:** zoom (OK), move around while zoomed, rotate (Yellow), slideshow (Green), next and previous with the arrows.
-- **Video** with subtitles: a `.srt` or `.vtt` file with the same name is loaded on its own (Turkish Windows-1254 `.srt` files too); Yellow switches subtitles.
 - **Music** plays the next song in the folder when one ends.
 - **Text** viewer for large files (shows the first 256 KB).
 - All of them also work straight from inside an archive.
@@ -51,9 +60,9 @@ It follows the idea of [Fluffy](https://github.com/mlm-games/fluffy), the TV-fri
 - **Largest files** on a drive, and **duplicate files** (same size, then same start, then same whole content), to free up space.
 
 **Getting started**
-- A short **guided tour** on first launch shows the side panel, the menu, selecting, copy and paste, tasks and Wi-Fi transfer. **Help** lists every key, and **Settings** can show the tour again.
+- A short **guided tour** on first launch shows the side panel, the menu, selecting, copy and paste, tasks, Wi-Fi transfer and network folders. **Help** lists every key, and **Settings** can show the tour again.
 
-Pouch works offline. No ads, no trackers. Its only network services are a file server on `127.0.0.1` that only the app can use and, when you turn it on, Wi-Fi transfer.
+No ads, no trackers. Pouch only goes on the network for what you ask: the servers you add, the search for servers when you start it, and Wi-Fi transfer when you turn it on. Its file servers for the players listen on `127.0.0.1` only, behind a token.
 
 ## Compatibility
 
@@ -71,7 +80,7 @@ Pouch is one package for every webOS TV version. The TV app is plain ES5 and old
 | 24–25 | 2024–25 | Chromium 108–120 | 16 | tests on Node.js 12 and 20 |
 | 26 | 2026 | newer Chromium | 20 | tests on Node.js 20 |
 
-- 7-Zip is packed twice: a static 32-bit ARM build (every LG TV so far) and a static 64-bit ARM build that Pouch uses only where 32-bit programs cannot run.
+- 7-Zip and the network helper are each packed twice: a static 32-bit ARM build (every LG TV so far) and a static 64-bit ARM build that Pouch uses only where 32-bit programs cannot run.
 - **webOS 26 and later:** LG's new API permission field (`requiredACG` in `appinfo.json`) is optional on webOS 26 and not read before it, so Pouch does not set it yet. It becomes required on webOS 27; a later version will add it.
 
 ## Install
@@ -104,6 +113,7 @@ Run it again after every Pouch update, because an update replaces the service. A
 | Blue or Right | Menu: copy, paste, extract, compress, rename, delete and more. |
 | CH ▲ / CH ▼ | Page up and down. |
 | 0 | Switch between list and grid view. |
+| In a video | Left/Right seek (hold for 30 s, then 2 min steps), Yellow subtitles, Red audio track, CH ▲ / CH ▼ previous or next video. |
 
 Copy and paste work like on a computer: choose **Copy** or **Cut**, open the target folder, then choose **Paste here** in the menu. Inside an archive, **Copy** takes the picked entries out of the archive on paste.
 
@@ -117,6 +127,7 @@ The Magic Remote pointer works too: point and click rows, tiles, the side panel 
 | TV storage | `/media/internal` |
 | Developer storage | `/media/developer` |
 | Recycle bin | `.pouch-trash` at the top of each drive |
+| Saved servers and Pouch's SSH key | `/media/internal/.pouch` (or the first writable of `/media/developer/.pouch`, `/var/lib/pouch`, `/tmp/pouch-data`) |
 | Service log | `/tmp/pouch.log` (also in **Settings → Show the service log**) |
 
 ## Limits
@@ -126,26 +137,30 @@ The Magic Remote pointer works too: point and click rows, tiles, the side panel 
 - **Previews from inside an archive** are extracted to `/media/developer/temp/pouch-preview` (up to 512 MB per file), or to `/tmp` (RAM, up to 48 MB) when there is no developer storage.
 - **System folders** (`/`, `/etc`, `/usr`, mount points, installed apps and similar) cannot be deleted, moved or renamed, even as root. The whole file system has no recycle bin, so deleting there is permanent (Pouch says so).
 - **Wi-Fi transfer** is plain HTTP on your home network, protected by the PIN; turn it off when you are done.
-- Not included yet: network shares (SMB, FTP, WebDAV), a PDF viewer, a hex viewer.
+- **Network folders:** archives and `.ipk` files on a server have to be copied to the TV before they open; copying straight from one server to another is not supported; search, the library and folder previews cover the TV's own drives. Servers have no recycle bin, so deleting there is permanent (Pouch says so).
+- **Audio tracks:** switching works only where the TV's web engine lets apps choose (newer webOS versions); elsewhere Red says so.
+- Not included yet: FTP and WebDAV, a PDF viewer, a hex viewer, subtitles stored inside a video file.
 
 ## Building
 
-Needs Node.js 18+ and, for the ARM 7-Zip builds, `gcc-arm-linux-gnueabihf`, `g++-arm-linux-gnueabihf`, `gcc-aarch64-linux-gnu` and `g++-aarch64-linux-gnu` (Debian/Ubuntu).
+Needs Node.js 18+, Go 1.26+ for the network helper and, for the ARM 7-Zip builds, `gcc-arm-linux-gnueabihf`, `g++-arm-linux-gnueabihf`, `gcc-aarch64-linux-gnu` and `g++-aarch64-linux-gnu` (Debian/Ubuntu). The network tests use Samba's `smbd` when it is installed and the tests run as root.
 
 ```sh
 npm install
 sh tools/build-7zz.sh        # service/bin/7zz: 7-Zip for the TV (static 32-bit ARM)
 sh tools/build-7zz.sh arm64  # service/bin/7zz-arm64: static 64-bit ARM fallback
 sh tools/build-7zz.sh host   # service/bin/7zz-host: 7-Zip for this computer, for the tests
+sh tools/build-net.sh        # service/bin/pouchnet(-arm64): the network helper, plus test builds
 sh tools/build.sh            # checks, tests and dist/com.tk.pouch_<version>_all.ipk
 ```
 
 - `node tools/check.js`: every file the TV runs (app, service, QR code library and the Wi-Fi transfer page) must be plain ES5, without APIs that old WebKit lacks, and the versions and IDs must match.
-- `node tools/test.js`: 36 service tests against real archives, drives, the recycle bin, the file servers and Wi-Fi transfer. Runs on Node.js 0.10 and later.
-- `node tools/uitest.js`: 18 steps that drive the TV app with remote keys in jsdom against the real service, from the first-launch tour to Wi-Fi transfer.
+- `node tools/test.js`: 38 service tests against real archives, drives, the recycle bin, the file servers, subtitles and Wi-Fi transfer. Runs on Node.js 0.10 and later.
+- `node tools/nettest.js`: 12 network steps against a local SFTP server and, as root with Samba installed, a local SMB server: logins, host keys, copying both ways, playback with byte ranges, subtitles, editing and deleting.
+- `node tools/uitest.js`: 22 steps that drive the TV app with remote keys in jsdom against the real service, from the first-launch tour to network folders.
 - `node tools/dev.js /some/folder`: desktop preview at `http://127.0.0.1:8890/`, with the folder shown as a USB drive.
 
-GitHub Actions builds 7-Zip, runs the tests on Node.js 0.10, 0.12, 8.12, 12 and 20, and builds the .ipk. A new version in `app/appinfo.json` on `main` publishes a release, with notes from `CHANGELOG.md`.
+GitHub Actions builds 7-Zip and the network helper, runs the tests on Node.js 0.10, 0.12, 8.12, 12 and 20 and the network tests with Samba, and builds the .ipk. A new version in `app/appinfo.json` on `main` publishes a release, with notes from `CHANGELOG.md`.
 
 ## How it works
 
@@ -155,8 +170,10 @@ app/          TV app (HTML + ES5): list and grid, side panel, menus, dialogs, vi
   core.js       sorting, kinds, sizes, paths
   lib/qrcode.js QR codes for Wi-Fi transfer
 service/      Node.js service com.tk.pouch.service (ES5, no dependencies)
-  index.js      Luna methods: status, watch, places, list, counts, stat, mkdir, rename, conflicts, readText,
-                writeText, task, cancel, clearTasks, search, trashList, shareStart, shareStop, preview, log
+  index.js      Luna methods: status, watch, places, list, counts, peek, stat, mkdir, rename, conflicts, readText,
+                writeText, task, cancel, clearTasks, search, trashList, shareStart, shareStop, preview, log,
+                netServers, netSave, netRemove, netScan, netKey (list, stat, preview and the rest also take a server)
+  netfs.js      network servers: saved list, talks to bin/pouchnet
   sevenzip.js   runs bin/7zz: list, test, extract, create; parses its output
   archives.js   archive folder trees, kept in memory for the last 3 archives
   tasks.js      copy, move, delete, recycle bin, extract, compress, checksum, scans and install as background tasks
@@ -165,9 +182,11 @@ service/      Node.js service com.tk.pouch.service (ES5, no dependencies)
   share.js      Wi-Fi transfer: PIN or QR key, browse, download, upload
   media.js      EXIF thumbnails, text decoding (UTF-8, Windows-1254), SRT to WebVTT
   fsops.js      folder listing, walking, copy, delete, search, largest and duplicate files, protected paths
+net/          pouchnet (Go): SMB (go-smb2) and SFTP (x/crypto/ssh, pkg/sftp) for the service, one JSON line per request,
+              plus a byte-range file server on 127.0.0.1 for the players; testserver/ is the SFTP server for the tests
 tools/        build, checks, tests, desktop preview
 ```
 
 ## License
 
-MIT for Pouch's own files (see `LICENSE`). The bundled 7-Zip is under the GNU LGPL with the unRAR restriction and BSD licenses for some files, and the QR code library is under the MIT license; see `THIRD_PARTY.md`.
+MIT for Pouch's own files (see `LICENSE`). The bundled 7-Zip is under the GNU LGPL with the unRAR restriction and BSD licenses for some files, the network helper's Go modules are under BSD licenses, and the QR code library is under the MIT license; see `THIRD_PARTY.md`.
