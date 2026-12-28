@@ -17,7 +17,7 @@ var FileServer = require('./fileserver').FileServer;
 var Share = require('./share').Share;
 var N = require('./netfs');
 
-var VERSION = '0.3.0';
+var VERSION = '0.3.1';
 var service = new Service('com.tk.pouch.service');
 var LOG_FILE = '/tmp/pouch.log';
 

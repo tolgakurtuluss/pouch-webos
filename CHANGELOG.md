@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.3.1] - 2026-12-28
+
+- Fixed: Wi-Fi transfer kept asking for the PIN after it was typed correctly, and scanning the QR code also ended on the PIN form. The page's login cookie was marked SameSite=Strict, and phone browsers leave such a cookie off when the page was opened from the camera or a typed address. It's SameSite=Lax now, and the page moves on after the PIN instead of reloading.
+
 ## [0.3.0] - 2026-12-26
 
 Network folders, a better video player and a few comforts, after a look at what [webos-file-manager](https://github.com/pulpoff/webos-file-manager) does well.

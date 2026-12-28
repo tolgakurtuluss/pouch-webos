@@ -3,7 +3,7 @@
 // Promise, fetch, classList or dataset.
 (function () {
   'use strict';
-  var VERSION = '0.3.0';
+  var VERSION = '0.3.1';
   var SVC = 'luna://com.tk.pouch.service/';
   var K = { OK: 13, BACK: 461, ESC: 27, BKSP: 8, RED: 403, GREEN: 404, YELLOW: 405, BLUE: 406, LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40,
     PGUP: 33, PGDN: 34, CHUP: 427, CHDN: 428, PLAY: 415, PAUSE: 19, PLAYPAUSE: 10252, FF: 417, RW: 412, STOP: 413, INFO: 457, ZERO: 48 };
