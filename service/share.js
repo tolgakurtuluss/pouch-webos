@@ -95,13 +95,16 @@ Share.prototype._real = function (rel, cb) {
   });
 };
 
+// The login cookie is SameSite=Lax, not Strict: a phone usually opens this page from its camera
+// app or a typed address, which is a cross-site navigation, and Chrome then leaves Strict cookies
+// off the redirect after the QR key and off every reload of that page, so the PIN looked refused.
 Share.prototype._handle = function (req, res) {
   var self = this, u = url.parse(req.url, true);
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'no-referrer');
   // Log in with the key from the QR code, or the PIN typed on the page.
   if (u.query.k && u.query.k === this.key) {
-    res.setHeader('Set-Cookie', 'pk=' + this.key + '; Path=/; HttpOnly; SameSite=Strict');
+    res.setHeader('Set-Cookie', 'pk=' + this.key + '; Path=/; HttpOnly; SameSite=Lax');
     res.statusCode = 302; res.setHeader('Location', '/'); return res.end();
   }
   if (u.pathname === '/login' && req.method === 'POST') {
@@ -112,7 +115,7 @@ Share.prototype._handle = function (req, res) {
       var pin = (/pin=(\d+)/.exec(body) || [])[1];
       if (pin && pin === self.pin) {
         self.fails = 0;
-        res.setHeader('Set-Cookie', 'pk=' + self.key + '; Path=/; HttpOnly; SameSite=Strict');
+        res.setHeader('Set-Cookie', 'pk=' + self.key + '; Path=/; HttpOnly; SameSite=Lax');
         return json(res, 200, { ok: true });
       }
       if (++self.fails >= 8) { self.lockedUntil = Date.now() + 60000; self.fails = 0; }
@@ -217,7 +220,7 @@ var LOGIN = '<!doctype html><html><head><meta charset="utf-8"><title>Pouch Wi-Fi
   '<div class="card"><h1>Pouch<i>.</i> Wi-Fi transfer</h1><p>Enter the 4-digit PIN shown on the TV.</p>' +
   '<form id="f"><input type="tel" id="pin" maxlength="4" autocomplete="off" autofocus><p><button>Open</button></p></form><div id="msg"></div></div>' +
   '<script>document.getElementById("f").onsubmit=function(e){e.preventDefault();var x=new XMLHttpRequest();x.open("POST","/login",true);' +
-  'x.setRequestHeader("Content-Type","application/x-www-form-urlencoded");x.onload=function(){if(x.status===200)location.reload();' +
+  'x.setRequestHeader("Content-Type","application/x-www-form-urlencoded");x.onload=function(){if(x.status===200)location.replace("/");' +
   'else{try{document.getElementById("msg").textContent=JSON.parse(x.responseText).error}catch(err){}}};x.send("pin="+encodeURIComponent(document.getElementById("pin").value));};</script></body></html>';
 
 var PAGE = '<!doctype html><html><head><meta charset="utf-8"><title>Pouch Wi-Fi transfer</title>' + STYLE + '</head><body>' +
@@ -228,7 +231,7 @@ var PAGE = '<!doctype html><html><head><meta charset="utf-8"><title>Pouch Wi-Fi 
   'function size(b){if(b<1024)return b+" B";var u=["KB","MB","GB","TB"],i=-1;do{b/=1024;i++}while(b>=1024&&i<3);return b.toFixed(b<10?1:0)+" "+u[i]}' +
   'function join(a,b){return a?a+"/"+b:b}' +
   'function load(p){var x=new XMLHttpRequest();x.open("GET","/api/list?p="+encodeURIComponent(p),true);x.onload=function(){' +
-  'if(x.status===401){location.reload();return}var r;try{r=JSON.parse(x.responseText)}catch(e){return}if(r.error){$("msg").textContent=r.error;return}' +
+  'if(x.status===401){location.replace("/");return}var r;try{r=JSON.parse(x.responseText)}catch(e){return}if(r.error){$("msg").textContent=r.error;return}' +
   'cur=r.path||"";$("msg").textContent="";var parts=cur?cur.split("/"):[];var h="<a href=\\"#\\" data-p=\\"\\">"+esc(r.root)+"</a>",acc="";' +
   'parts.forEach(function(s){acc=join(acc,s);h+=" / <a href=\\"#\\" data-p=\\""+esc(acc)+"\\">"+esc(s)+"</a>"});$("crumb").innerHTML=h;' +
   'r.entries.sort(function(a,b){return a.dir!==b.dir?(a.dir?-1:1):a.name.toLowerCase()<b.name.toLowerCase()?-1:1});' +
