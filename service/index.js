@@ -17,7 +17,7 @@ var FileServer = require('./fileserver').FileServer;
 var Share = require('./share').Share;
 var N = require('./netfs');
 
-var VERSION = '0.3.1';
+var VERSION = '0.4.0';
 var service = new Service('com.tk.pouch.service');
 var LOG_FILE = '/tmp/pouch.log';
 
@@ -56,7 +56,54 @@ var net = new N.Net({
 var subscribers = [];
 var tasks = new Tasks({ seven: seven, archives: archives, log: log, trashRoot: trashRoot, install: installIpk, net: net,
   onChange: function () { pushAll(); keepAliveCheck(); } });
-var files = new FileServer({ log: log });
+var files = new FileServer({ log: log, videoThumb: videoThumb });
+
+// Video thumbnails from webOS's own thumbnailer (com.webos.service.videothumbnailer, which LG's Media Player uses).
+// One at a time, cached in /tmp for this TV session; a video it can't do is not asked again.
+var THUMB_DIR = '/tmp/pouch-thumbs', thumbQueue = [], thumbBusy = false, thumbFailed = {}, thumbOff = false;
+function videoThumb(file, cb) {
+  if (thumbOff || process.env.POUCH_NO_VTHUMB) return cb(new Error('off'));
+  fs.stat(file, function (se, st) {
+    if (se || !st.isFile()) return cb(se || new Error('not a file'));
+    var key = require('crypto').createHash('md5').update(file + '|' + st.size + '|' + (+st.mtime)).digest('hex');
+    var out = path.join(THUMB_DIR, key + '.jpg');
+    if (thumbFailed[key]) return cb(new Error('no thumbnail'));
+    fs.stat(out, function (oe, os) {
+      if (!oe && os.size > 0) return cb(null, out);
+      thumbQueue.push({ file: file, out: out, key: key, cb: cb });
+      nextThumb();
+    });
+  });
+}
+function nextThumb() {
+  if (thumbBusy || !thumbQueue.length) return;
+  var job = thumbQueue.shift();
+  thumbBusy = true;
+  try { fs.mkdirSync(THUMB_DIR); } catch (e) {}
+  try { fs.chmodSync(THUMB_DIR, 511); } catch (e) {}
+  // seekTime in seconds; a short video can't seek that far, so try nearer the start.
+  var seeks = [60, 10, 0];
+  (function attempt(i) {
+    lunaCallWait('luna://com.webos.service.videothumbnailer/getThumbnail',
+      { videoPath: job.file, outputPath: job.out, imageType: 'jpg', width: 480, height: 270, seekTime: seeks[i] }, 20000, function (r) {
+        var made = false;
+        try { made = fs.statSync(job.out).size > 0; } catch (e) {}
+        if (made) return finish(null);
+        if (r.returnValue === false && /seek/i.test(String(r.errorText)) && i + 1 < seeks.length) return attempt(i + 1);
+        // No such service, or apps may not use it: stop asking for this session.
+        if (/not found|unknown service|denied|permission|no such|timeout/i.test(String(r.errorText || r.errorCode))) { thumbOff = true; log('video thumbnails off: ' + (r.errorText || r.errorCode)); }
+        finish(new Error(r.errorText || 'no thumbnail'));
+      });
+  })(0);
+  function finish(err) {
+    if (err) thumbFailed[job.key] = true;
+    thumbBusy = false;
+    var waiting = [job].concat(thumbQueue.filter(function (j) { return j.key === job.key; }));
+    thumbQueue = thumbQueue.filter(function (j) { return j.key !== job.key; });
+    waiting.forEach(function (j) { try { j.cb(err, err ? null : job.out); } catch (e) {} });
+    nextThumb();
+  }
+}
 var share = new Share({ log: log, onChange: function () { pushAll(); } });
 
 function merge(a, b) { for (var k in b) if (b.hasOwnProperty(k)) a[k] = b[k]; return a; }
@@ -151,17 +198,17 @@ register('counts', function (message) {
 });
 
 // Folder previews: up to 4 pictures from inside each folder (or one level further down), newest names first.
-var PIC = /\.(jpe?g|png|gif|webp|bmp)$/i;
+var PIC = /\.(jpe?g|png|gif|webp|bmp)$/i, VID = /\.(mp4|m4v|mkv|webm|avi|mov|ts|m2ts|mpg|wmv)$/i;
 register('peek', function (message) {
   var paths = ((message.payload || {}).paths || []).slice(0, 30).map(absPath).filter(function (x) { return x; });
   var out = {};
   F.each(paths, 3, function (dir, done) {
-    var found = [];
+    var found = [], vids = [];
     function scan(d, depth, cb) {
       fs.readdir(d, function (e, names) {
         if (e) return cb();
         names = names.filter(function (n) { return n.charAt(0) !== '.'; }).sort();
-        names.forEach(function (n) { if (found.length < 4 && PIC.test(n)) found.push(path.join(d, n)); });
+        names.forEach(function (n) { if (found.length < 4 && PIC.test(n)) found.push(path.join(d, n)); else if (vids.length < 4 && VID.test(n)) vids.push(path.join(d, n)); });
         if (found.length >= 4 || depth >= 1) return cb();
         // Folders rarely have a file extension; checking only those keeps this quick on big folders.
         var subs = names.filter(function (n) { return !/\.[A-Za-z0-9]{1,5}$/.test(n); }).slice(0, 12), i = 0;
@@ -172,7 +219,8 @@ register('peek', function (message) {
         })();
       });
     }
-    scan(dir, 0, function () { if (found.length) out[dir] = found; done(); });
+    // A folder of videos (and no pictures) shows frames of its videos, like LG's Media Player.
+    scan(dir, 0, function () { if (found.length) out[dir] = found; else if (vids.length) out[dir] = vids; done(); });
   }, function () { ok(message, { previews: out }); });
 });
 
@@ -546,9 +594,10 @@ function cleanName(n) {
 }
 
 // ---------- Luna ----------
-function lunaCall(uri, params, cb) {
+function lunaCall(uri, params, cb) { lunaCallWait(uri, params, 3000, cb); }
+function lunaCallWait(uri, params, ms, cb) {
   var done = false;
-  var t = setTimeout(function () { if (!done) { done = true; cb({ returnValue: false, errorText: 'timeout' }); } }, 3000);
+  var t = setTimeout(function () { if (!done) { done = true; cb({ returnValue: false, errorText: 'timeout' }); } }, ms);
   try {
     service.call(uri, params || {}, function (m) { if (done) return; done = true; clearTimeout(t); cb((m && m.payload) || {}); });
   } catch (e) { if (!done) { done = true; clearTimeout(t); cb({ returnValue: false, errorText: e.message }); } }

@@ -3,7 +3,7 @@
 // Promise, fetch, classList or dataset.
 (function () {
   'use strict';
-  var VERSION = '0.3.1';
+  var VERSION = '0.4.0';
   var SVC = 'luna://com.tk.pouch.service/';
   var K = { OK: 13, BACK: 461, ESC: 27, BKSP: 8, RED: 403, GREEN: 404, YELLOW: 405, BLUE: 406, LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40,
     PGUP: 33, PGDN: 34, CHUP: 427, CHDN: 428, PLAY: 415, PAUSE: 19, PLAYPAUSE: 10252, FF: 417, RW: 412, STOP: 413, INFO: 457, ZERO: 48 };
@@ -404,7 +404,7 @@
     if (st.mode !== 'dir') {
       if (!st.results) return '';
       if (st.results.busy) return st.results.busyText || T('searching');
-      return T('results', { n: src.length }) + (st.results.truncated ? ' · ' + T('truncated') : '') + (st.results.note ? ' · ' + st.results.note : '');
+      return (src.length === 1 ? T('result1') : T('results', { n: src.length })) + (st.results.truncated ? ' · ' + T('truncated') : '') + (st.results.note ? ' · ' + st.results.note : '');
     }
     if (st.loading) return st.loc && st.loc.arc ? T('opening') : T('loading');
     if (st.error || !st.loc) return '';
@@ -437,7 +437,7 @@
         var k = i - st.top, x = (k % COLS) * TILE_W, y = Math.floor(k / COLS) * TILE_H;
         var thumb = iconFor(e, inArc), kind = C.kindOf(e.name, e.dir);
         var thumbHtml = '<div class="ico">' + thumb + '</div>';
-        if (kind === 'image' && full && cfg.thumbs && st.info) thumbHtml = '<img src="' + esc(st.info.http.thumb + '&p=' + encodeURIComponent(full)) + '" data-size="' + (e.size || 0) + '" data-full="' + esc(full) + '" onerror="window.__pouchThumbFail(this)">';
+        if ((kind === 'image' || kind === 'video') && full && cfg.thumbs && st.info) thumbHtml = '<img src="' + esc(st.info.http.thumb + '&p=' + encodeURIComponent(full)) + '" data-size="' + (kind === 'image' ? e.size || 0 : 0) + '" data-full="' + esc(full) + '" data-kind="' + kind + '" onerror="window.__pouchThumbFail(this)">';
         else if (e.dir && full && cfg.collage && st.info) {
           var pv = st.previews[full];
           if (pv === undefined) wantPeek.push(full);
@@ -477,7 +477,7 @@
     var cells = '';
     for (var i = 0; i < 4; i++) {
       var x = (i % 2) * 121, y = Math.floor(i / 2) * 80;
-      cells += pics[i] ? '<img class="cell" style="left:' + x + 'px;top:' + y + 'px" src="' + esc(st.info.http.thumb + '&p=' + encodeURIComponent(pics[i])) + '" onerror="this.style.visibility=\'hidden\'">'
+      cells += pics[i] ? '<img class="cell" style="left:' + x + 'px;top:' + y + 'px" src="' + esc(st.info.http.thumb + '&p=' + encodeURIComponent(pics[i])) + '" onerror="window.__pouchCellFail(this)">'
         : '<span class="cell empty" style="left:' + x + 'px;top:' + y + 'px"></span>';
     }
     return '<div class="collage">' + cells + '<span class="cbadge">' + ICONS.folder + '</span></div>';
@@ -537,10 +537,17 @@
     }, 120);
   }
   // A JPEG without a stored thumbnail: show a small picture whole, otherwise the picture icon.
+  // A collage whose pictures all fail (a TV without the video thumbnailer, say) shows the plain folder icon.
+  window.__pouchCellFail = function (img) {
+    img.style.visibility = 'hidden'; img.setAttribute('data-failed', '1');
+    var box = img.parentNode, imgs = box ? box.querySelectorAll('img') : [], failed = 0;
+    for (var i = 0; i < imgs.length; i++) if (imgs[i].getAttribute('data-failed')) failed++;
+    if (box && box.parentNode && failed === imgs.length) box.parentNode.innerHTML = '<div class="ico">' + ICONS.folder + '</div>';
+  };
   window.__pouchThumbFail = function (img) {
     var size = +img.getAttribute('data-size'), full = img.getAttribute('data-full');
     if (size && size < 700 * 1024 && img.src.indexOf('/t?') > 0) { img.src = st.info.http.file + '&p=' + encodeURIComponent(full); return; }
-    img.parentNode.innerHTML = '<div class="ico">' + ICONS.image + '</div>';
+    img.parentNode.innerHTML = '<div class="ico">' + (img.getAttribute('data-kind') === 'video' ? ICONS.video || ICONS.image : ICONS.image) + '</div>';
   };
 
   function renderBar() {
@@ -1015,13 +1022,37 @@
     });
   }
 
-  var taskWatch = {};
+  // taskWatch: what to do when a task ends. mine: tasks started here (a quick one can end before its first update arrives).
+  var taskWatch = {}, mine = {}, ended = {};
   function startTask(p, onEnd) {
     call('task', p, function (r) {
       if (!r.returnValue) return toast(T('tErr', { t: typeName(p.type), e: errText(r) }), true);
+      mine[r.id] = true;
+      // The task may already have ended while this answer was on its way.
+      var t = null;
+      for (var i = 0; i < st.tasks.length; i++) if (st.tasks[i].id === r.id && isFinal(st.tasks[i].state)) t = st.tasks[i];
+      if (ended[r.id] && t) { if (onEnd) onEnd(t); return; }
       if (onEnd) taskWatch[r.id] = onEnd;
       toast(T('tAdded', { t: typeName(p.type) }));
+      if (t) { taskEnded(t); afterTaskEnds(); }
     });
+  }
+  function isFinal(state) { return state === 'done' || state === 'failed' || state === 'cancelled'; }
+  var refreshAfter = false;
+  function taskEnded(t) {
+    if (ended[t.id]) return;
+    ended[t.id] = true;
+    if (t.state === 'done') {
+      var skip = t.result && t.result.skipped ? ' (' + T('skipped', { n: t.result.skipped }) + ')' : '';
+      toast(T('tOk', { t: taskTitle(t) }) + skip);
+      if (['copy', 'move', 'delete', 'trash', 'extract', 'compress', 'restore', 'netget', 'netput', 'netdelete'].indexOf(t.type) >= 0) refreshAfter = true;
+    } else if (t.state === 'failed' && !taskWatch[t.id]) toast(T('tErr', { t: taskTitle(t), e: T.has('e' + t.errCode) ? T('e' + t.errCode) : t.error }), true);
+    if (taskWatch[t.id]) { var w = taskWatch[t.id]; delete taskWatch[t.id]; w(t); }
+  }
+  function afterTaskEnds() {
+    if (refreshAfter && st.mode === 'dir' && st.loc && !st.loc.arc && !st.loc.net && !modal) { st.counts = {}; reload(); }
+    else if (refreshAfter && st.mode === 'dir' && st.loc && st.loc.net && !modal) reload();
+    refreshAfter = false;
   }
 
   function renameItem(e) {
@@ -1211,7 +1242,7 @@
     st.mode = 'results'; st.fi = 0; st.top = 0; st.sel = {}; st.zone = 'list';
     var res = st.results = { title: T(kind), kind: kind, root: pl.path, items: [], busy: true, busyText: T('scanning', { n: pl.path }) };
     safe(renderAll);
-    startTask({ type: kind, root: pl.path }, function (task) {
+    startTask({ type: kind, root: pl.path, label: placeLabel(pl) }, function (task) {
       if (st.results !== res) return;
       res.busy = false;
       if (task.state !== 'done') { res.busyText = ''; safe(renderAll); return; }
@@ -1288,7 +1319,8 @@
   }
 
   // ---------- tasks ----------
-  var TYPE_KEYS = { copy: 'tCopy', move: 'tMove', 'delete': 'tDelete', trash: 'tTrash', restore: 'tRestore', purge: 'tPurge', extract: 'tExtract', compress: 'tCompress', checksum: 'tChecksum', largest: 'tLargest', duplicates: 'tDuplicates', install: 'tInstall' };
+  var TYPE_KEYS = { copy: 'tCopy', move: 'tMove', 'delete': 'tDelete', trash: 'tTrash', restore: 'tRestore', purge: 'tPurge', extract: 'tExtract', compress: 'tCompress', checksum: 'tChecksum', largest: 'tLargest', duplicates: 'tDuplicates', install: 'tInstall',
+    netget: 'tNetget', netput: 'tNetput', netdelete: 'tNetdelete' };
   function typeName(type) { return T(TYPE_KEYS[type] || type); }
   function taskTitle(t) {
     var what = t.names && t.names.length ? (t.count > 1 ? t.names[0] + ' +' + (t.count - 1) : t.names[0]) : '';
@@ -1299,20 +1331,13 @@
     if (r.share) { var was = st.share.on, ups = st.share.uploads; st.share = r.share; if (modal && modal.share) renderShareModal(); if (was !== st.share.on) safe(renderSide); if (st.share.uploads !== ups && realFolder()) reload(); }
     if (!r.tasks) return;
     st.tasks = r.tasks;
-    var refresh = false;
     st.tasks.forEach(function (t) {
       var prev = lastStates[t.id];
-      if (prev && prev !== t.state && (t.state === 'done' || t.state === 'failed' || t.state === 'cancelled')) {
-        if (t.state === 'done') {
-          var skip = t.result && t.result.skipped ? ' (' + T('skipped', { n: t.result.skipped }) + ')' : '';
-          toast(T('tOk', { t: taskTitle(t) }) + skip);
-          if (['copy', 'move', 'delete', 'trash', 'extract', 'compress', 'restore'].indexOf(t.type) >= 0) refresh = true;
-        } else if (t.state === 'failed' && !taskWatch[t.id]) toast(T('tErr', { t: taskTitle(t), e: T.has('e' + t.errCode) ? T('e' + t.errCode) : t.error }), true);
-        if (taskWatch[t.id]) { var w = taskWatch[t.id]; delete taskWatch[t.id]; w(t); }
-      }
+      // Tasks that had already ended before Pouch opened stay quiet.
+      if (prev !== t.state && isFinal(t.state) && (prev || mine[t.id])) taskEnded(t);
       lastStates[t.id] = t.state;
     });
-    if (refresh && st.mode === 'dir' && st.loc && !st.loc.arc && !modal) { st.counts = {}; reload(); }
+    afterTaskEnds();
     safe(renderBar); safe(renderSide);
     if (modal && modal.tasks) renderTaskModal();
   }
@@ -1416,10 +1441,28 @@
           (kind === 'audio' ? '<div class="audioname">' + esc(e.name) + '</div><div class="audiopos"></div>' : '');
         viewer.media = body.querySelector('video');
         viewer.subs = r.subtitles || [];
+        if (kind === 'video') {
+          var osd = document.createElement('div');
+          osd.className = 'vctl';
+          osd.innerHTML = '<span class="ost"></span><span class="otime"></span><span class="oextra"></span><div class="obar"><i></i></div>';
+          v.appendChild(osd);
+          v.className = 'show video';
+          viewer.osd = osd;
+          showOsd(viewer);
+        }
         watchMedia(viewer, body);
+      } else if (kind === 'text' && ref.net) {
+        // On a server the service reads the text (up to 512 KB) and turns old code pages into Unicode.
+        call('readText', { net: ref.net }, function (t) {
+          if (!viewer || viewer.e !== e) return;
+          if (!t.returnValue) { body.innerHTML = '<div class="msg bad">' + esc(t.errorCode === 'TOO_LARGE' ? T('tooLargeView') : t.errorCode === 'BINARY' ? T('binary') : errText(t)) + '</div>'; return; }
+          body.innerHTML = '<pre></pre>';
+          body.querySelector('pre').textContent = t.text || '';
+          viewer.pre = body.querySelector('pre');
+        });
       } else if (kind === 'text') {
         var xhr = new XMLHttpRequest(), LIMIT = 256 * 1024;
-        xhr.open('GET', r.url + '&n=' + LIMIT, true);
+        xhr.open('GET', r.url + '&n=' + LIMIT + '&enc=1', true);
         xhr.onload = function () {
           if (!viewer || viewer.e !== e) return;
           body.innerHTML = '<pre></pre>' + (e.size > LIMIT ? '<div class="vnote">' + esc(T('viewerText', { n: C.size(LIMIT) })) + '</div>' : '');
@@ -1437,7 +1480,36 @@
     if (st.loc.arc) return { archive: st.loc.arc.file, inner: C.join(st.loc.arc.inner || '', e.name), password: st.loc.arc.password };
     return { path: C.join(st.loc.path, e.name) };
   }
-  function clock(s) { s = Math.floor(+s || 0); var m = Math.floor(s / 60); s = s % 60; return m + ':' + (s < 10 ? '0' : '') + s; }
+  function clock(s) {
+    s = Math.floor(+s || 0);
+    var h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; s = s % 60;
+    return (h ? h + ':' + (m < 10 ? '0' : '') : '') + m + ':' + (s < 10 ? '0' : '') + s;
+  }
+  // Video: the progress bar and title show for a few seconds after a key, and stay while paused.
+  function paintOsd(v) {
+    if (!v || !v.osd || !v.media) return;
+    var m = v.media, d = m.duration, t = m.currentTime || 0, o = v.osd;
+    o.querySelector('.ost').textContent = m.paused ? '❚❚' : '▶';
+    var note = v.osdNote && Date.now() - v.osdNoteAt < 1500 ? '   ' + v.osdNote : '';
+    o.querySelector('.otime').textContent = clock(t) + (d && isFinite(d) ? ' / ' + clock(d) : '') + note;
+    var extra = [], tr = m.textTracks, sub = '';
+    if (tr) for (var i = 0; i < tr.length; i++) if (tr[i].mode === 'showing') sub = tr[i].label || String(i + 1);
+    if (tr && tr.length) extra.push(sub && !/^subtitles?$/i.test(sub) ? T('osdSubs', { n: sub }) : T(sub ? 'osdSubsOn' : 'osdSubsOff'));
+    if (d && isFinite(d) && d > t) extra.push(T('osdLeft', { t: clock(d - t) }));
+    o.querySelector('.oextra').textContent = extra.join(' · ');
+    o.querySelector('.obar i').style.width = (d && isFinite(d) ? Math.min(100, t / d * 100) : 0) + '%';
+  }
+  function showOsd(v, ms) {
+    if (!v || !v.osd || viewer !== v) return;
+    var box = $('viewer');
+    if (!/ osdon/.test(box.className)) box.className += ' osdon';
+    paintOsd(v);
+    clearTimeout(v.osdTimer);
+    v.osdTimer = setTimeout(function () {
+      if (viewer !== v || (v.media && v.media.paused)) return;
+      box.className = box.className.replace(/ osdon/g, '');
+    }, ms || 4000);
+  }
   function applyImage() {
     if (!viewer || !viewer.img) return;
     var t = 'translate(-50%, -50%) translate(' + viewer.px + 'px,' + viewer.py + 'px) scale(' + viewer.zoom + ') rotate(' + viewer.rot + 'deg)';
@@ -1447,6 +1519,7 @@
     stopSlides();
     if (!viewer) return;
     stopWatch(viewer);
+    clearTimeout(viewer.osdTimer);
     if (viewer.media) {
       if (viewer.kind === 'video') saveResume(viewer.ref, viewer.e.name, viewer.media.currentTime, viewer.media.duration);
       try { viewer.media.pause(); viewer.media.removeAttribute('src'); viewer.media.load(); } catch (x) {}
@@ -1479,14 +1552,15 @@
       return;
     }
     if (k === K.BACK || k === K.ESC || k === K.BKSP || k === K.STOP) { closeViewer(); return; }
+    if (m && viewer.osd) setTimeout(function () { showOsd(viewer); }, 0);
     if (m) {
       if (k === K.OK || k === K.PLAYPAUSE || k === K.PLAY || k === K.PAUSE) {
         if (m.paused) { viewer.userPaused = false; m.play(); } else { viewer.userPaused = true; m.pause(); }
       }
       else if (k === K.RIGHT || k === K.FF) seekHeld(m, k, 1);
       else if (k === K.LEFT || k === K.RW) seekHeld(m, k, -1);
-      else if (k === K.UP) seek(m, 60);
-      else if (k === K.DOWN) seek(m, -60);
+      else if (k === K.UP) { seek(m, 60); viewer.osdNote = '+1 min'; viewer.osdNoteAt = Date.now(); }
+      else if (k === K.DOWN) { seek(m, -60); viewer.osdNote = '−1 min'; viewer.osdNoteAt = Date.now(); }
       else if (k === K.CHUP || k === K.PGUP) viewerStep(-1);
       else if (k === K.CHDN || k === K.PGDN) viewerStep(1);
       else if (k === K.YELLOW) toggleSubs(m);
@@ -1523,7 +1597,9 @@
     held.key = k; held.at = now;
     var step = held.n < 6 ? 10 : held.n < 16 ? 30 : 120;
     seek(m, dir * step);
-    toast((dir > 0 ? '+' : '−') + (step < 60 ? step + ' s' : step / 60 + ' min') + ' · ' + clock(m.currentTime) + ' / ' + clock(m.duration));
+    var note = (dir > 0 ? '+' : '−') + (step < 60 ? step + ' s' : step / 60 + ' min');
+    if (viewer && viewer.osd) { viewer.osdNote = note; viewer.osdNoteAt = now; showOsd(viewer); }
+    else toast(note + ' · ' + clock(m.currentTime) + ' / ' + clock(m.duration));
   }
   // Red: the next audio track, where the TV's browser lets apps choose (videos with several languages).
   function nextAudio(m) {
@@ -1561,6 +1637,11 @@
       setTimeout(function () { if (viewer === v && m.paused && !v.userPaused && !m.ended && !v.upNext) { try { m.play(); } catch (e) {} } }, 1500);
     }, false);
     if (kind === 'audio') m.addEventListener('timeupdate', function () { var p = body.querySelector('.audiopos'); if (p) p.textContent = clock(m.currentTime) + ' / ' + clock(m.duration); }, false);
+    if (v.osd) {
+      m.addEventListener('timeupdate', function () { if (/ osdon/.test($('viewer').className)) paintOsd(v); }, false);
+      m.addEventListener('pause', function () { if (viewer === v) showOsd(v); }, false);
+      m.addEventListener('play', function () { if (viewer === v) showOsd(v, 2500); }, false);
+    }
     v.watch = setInterval(function () {
       if (viewer !== v) return stopWatch(v);
       v.ticks = (v.ticks || 0) + 1;
@@ -1716,7 +1797,7 @@
 
   // ---------- first-launch tour ----------
   var tour = null;
-  var TOUR_TARGET = [null, 'side', 'main', 'tool:menu', 'tool:select', 'main', 'tool:tasks', 'side:share', 'side:help'];
+  var TOUR_TARGET = [null, 'side', 'main', 'tool:menu', 'tool:select', 'main', 'tool:tasks', 'side:share', 'side:netAdd', 'side:help'];
   function startTour() {
     closeModal(true); closeViewer();
     st.zone = 'list'; safe(renderAll);
@@ -1743,12 +1824,19 @@
     var last = tour.i === steps.length - 1;
     if (r) { spot.style.display = 'block'; spot.style.left = r.left + 'px'; spot.style.top = r.top + 'px'; spot.style.width = r.width + 'px'; spot.style.height = r.height + 'px'; }
     else { spot.style.display = 'block'; spot.style.left = '960px'; spot.style.top = '540px'; spot.style.width = '0px'; spot.style.height = '0px'; }
-    var bx = 580, by = 300;
+    // The box is 844 px wide with its padding: keep it on screen and off the highlighted part.
+    var BOXW = 844, bx = 538, by = 300;
     if (r) {
-      if (r.left + r.width / 2 < 960) bx = Math.min(1920 - 800, r.left + r.width + 40);
-      else bx = Math.max(40, r.left - 800);
-      by = Math.max(60, Math.min(1080 - 420, r.top + (r.height > 500 ? 120 : 0)));
-      if (r.width > 1200) { bx = 580; by = 600; }
+      if (r.top + r.height < 200) {
+        // A button in the top bar: the box goes under it.
+        by = r.top + r.height + 30;
+        bx = Math.max(40, Math.min(1920 - BOXW - 40, r.left + r.width / 2 - BOXW / 2));
+      } else {
+        if (r.left + r.width / 2 < 960) bx = Math.min(1920 - BOXW - 40, r.left + r.width + 40);
+        else bx = Math.max(40, r.left - BOXW - 40);
+        by = Math.max(60, Math.min(1080 - 440, r.top + (r.height > 500 ? 120 : 0)));
+      }
+      if (r.width > 1200) { bx = 538; by = 600; }
     }
     box.style.left = bx + 'px'; box.style.top = by + 'px';
     var pips = ''; for (var i = 0; i < steps.length; i++) pips += '<i class="' + (i === tour.i ? 'on' : '') + '"></i>';
@@ -1927,5 +2015,5 @@
     setInterval(function () { if (st.loc && !st.loc.arc && st.mode === 'dir' && !st.error) store.set('last', st.loc.path); }, 5000);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, false); else start();
-  window.__pouch = { st: st, cfg: cfg, go: go, startTour: startTour, tour: function () { return tour; }, viewer: function () { return viewer; }, saveResume: saveResume };
+  window.__pouch = { st: st, cfg: cfg, go: go, taskState: function () { return { last: lastStates, mine: mine, ended: ended, watch: keys(taskWatch) }; }, startTour: startTour, tour: function () { return tour; }, viewer: function () { return viewer; }, saveResume: saveResume };
 })();

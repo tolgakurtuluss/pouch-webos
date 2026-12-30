@@ -8,7 +8,7 @@ Pouch lets you browse USB drives, the TV's own storage and the shared folders of
 
 It follows the idea of [Fluffy](https://github.com/mlm-games/fluffy), the TV-friendly file manager for Android TV, but it is a new app written from scratch for webOS: a web app for the screen and a small Node.js service that does the file work, with the official 7-Zip program for archives.
 
-> **Status: 0.3.0.** 0.1.1 runs on a real TV (webOS 5). 0.2.0 rewrote the app and 0.3.0 adds network folders and a better video player; both are tested on a computer (service tests on Node.js 0.10 to 22, network tests against real Samba and SFTP servers, the ARM builds of 7-Zip and the network helper under qemu, and a 22-step UI walk-through in jsdom) but not yet on a TV. Reports are very welcome.
+> **Status: 0.4.0.** 0.1.1 runs on a real TV (webOS 5). Since 0.4.0 every screen is also walked through in the same Chromium versions that webOS 5, 6 and 26 TVs use (68, 79 and 132), with real pictures, videos, music, subtitles, archives and an SFTP server; that walk-through found and fixed ten bugs. 0.2.0 to 0.4.0 are still untested on a TV. Reports are very welcome.
 
 ## Features
 
@@ -44,11 +44,12 @@ It follows the idea of [Fluffy](https://github.com/mlm-games/fluffy), the TV-fri
 - Saved servers stay on the TV in Pouch's own folder (`network.json`, readable only by Pouch). Passwords are stored there in plain text, so use an account meant for the TV.
 
 **Media**
-- **Video:** continues where it stopped (**Continue watching** in the side panel lists them), **Up next** starts the next video in the folder after a 10-second countdown, holding Left or Right seeks in growing steps (10 s, 30 s, 2 min), Red switches the audio track where the TV allows it, and a video that stops moving for 12 seconds is loaded again where it was.
+- **Video:** full screen, with the title and a progress bar (time, time left, subtitles) that show on any key and stay while paused. Continues where it stopped (**Continue watching** in the side panel lists them), **Up next** starts the next video in the folder after a 10-second countdown, holding Left or Right seeks in growing steps (10 s, 30 s, 2 min), Red switches the audio track where the TV allows it, and a video that stops moving for 12 seconds is loaded again where it was.
 - **Subtitles:** a `.srt`, `.vtt`, `.ass` or `.ssa` file with the same name is loaded on its own, in UTF-8, UTF-16, Turkish (Windows-1254) or Cyrillic (Windows-1251); Yellow switches them. Subtitles next to a video on a server work too.
 - **Pictures:** zoom (OK), move around while zoomed, rotate (Yellow), slideshow (Green), next and previous with the arrows.
 - **Music** plays the next song in the folder when one ends.
-- **Text** viewer for large files (shows the first 256 KB).
+- **Text** viewer for large files (shows the first 256 KB), in UTF-8, UTF-16, Turkish (Windows-1254) or Cyrillic (Windows-1251).
+- **Thumbnails in grid view:** pictures use the preview stored in the photo (or the picture itself up to 3 MB), and videos a frame from the TV's own video thumbnailer, the one LG's Media Player uses, where the TV lets apps use it. A folder of videos shows frames of its videos.
 - All of them also work straight from inside an archive.
 
 **Wi-Fi transfer**
@@ -155,12 +156,13 @@ sh tools/build.sh            # checks, tests and dist/com.tk.pouch_<version>_all
 ```
 
 - `node tools/check.js`: every file the TV runs (app, service, QR code library and the Wi-Fi transfer page) must be plain ES5, without APIs that old WebKit lacks, and the versions and IDs must match.
-- `node tools/test.js`: 38 service tests against real archives, drives, the recycle bin, the file servers, subtitles and Wi-Fi transfer. Runs on Node.js 0.10 and later.
+- `node tools/test.js`: 39 service tests against real archives, drives, the recycle bin, the file servers, subtitles and Wi-Fi transfer. Runs on Node.js 0.10 and later.
 - `node tools/nettest.js`: 12 network steps against a local SFTP server and, as root with Samba installed, a local SMB server: logins, host keys, copying both ways, playback with byte ranges, subtitles, editing and deleting.
 - `node tools/uitest.js`: 22 steps that drive the TV app with remote keys in jsdom against the real service, from the first-launch tour to network folders.
+- `node tools/browsertest.js <chrome>`: 33 steps that walk through every screen in a real desktop Chromium of a TV's version (`sh tools/get-chromium.sh 68` gets webOS 5's, also `79` and `132`) at 1920 x 1080, with the real service behind it, real pictures, videos, music, subtitles and archives (made with ffmpeg and ImageMagick), Wi-Fi transfer from a pretend phone and an SFTP server. It checks what is drawn too: tour highlights, nothing off screen, thumbnails and video frames loaded, subtitles shown. A second argument saves screenshots of each screen.
 - `node tools/dev.js /some/folder`: desktop preview at `http://127.0.0.1:8890/`, with the folder shown as a USB drive.
 
-GitHub Actions builds 7-Zip and the network helper, runs the tests on Node.js 0.10, 0.12, 8.12, 12 and 20 and the network tests with Samba, and builds the .ipk. A new version in `app/appinfo.json` on `main` publishes a release, with notes from `CHANGELOG.md`.
+GitHub Actions builds 7-Zip and the network helper, runs the tests on Node.js 0.10, 0.12, 8.12, 12 and 20, the network tests with Samba and the browser walk-through in Chromium 68 (its screenshots are kept with the run), and builds the .ipk. A new version in `app/appinfo.json` on `main` publishes a release, with notes from `CHANGELOG.md`.
 
 ## How it works
 

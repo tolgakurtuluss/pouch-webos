@@ -53,7 +53,7 @@ Tasks.prototype.add = function (p) {
   var names;
   if (type === 'extract') names = p.entries && p.entries.length ? p.entries : [p.archive];
   else if (type === 'restore' || type === 'purge') names = p.names || p.ids || [];
-  else if (type === 'largest' || type === 'duplicates') names = [p.root];
+  else if (type === 'largest' || type === 'duplicates') names = [p.label || p.root];
   else if (type === 'netget' || type === 'netdelete') names = (p.paths || []).map(N.base);
   else names = items;
   var t = { id: this.nextId++, type: type, p: p, state: 'queued', pct: 0, cur: '', phase: '', done: 0, total: 0,
