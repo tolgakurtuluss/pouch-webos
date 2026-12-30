@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.4.0] - 2026-12-30
+
+Every screen walked through in the web engines of webOS 5, 6 and 26 TVs (Chromium 68, 79 and 132) with real media, and what that found is fixed. Two more ideas from [webos-file-manager](https://github.com/pulpoff/webos-file-manager).
+
+- New: the video player is full screen, and any key shows the title and a progress bar with the time, the time left and the subtitles; it stays while paused, and seek steps show there instead of in a message.
+- New: video thumbnails in grid view, from the TV's own video thumbnailer (the one LG's Media Player uses), where the TV lets apps use it; otherwise the video icon as before. A folder of videos shows frames of its videos.
+- Fixed: the text viewer showed Turkish (Windows-1254), Cyrillic (Windows-1251) and UTF-16 files as broken characters; only the editor read them right. Text from a server is read the same way now, and no more than 512 KB of it.
+- Fixed: folder previews in grid view stayed black for pictures without a stored preview (PNG, screenshots, pictures from chat apps), and such pictures showed an icon. Pictures up to 3 MB are now shown themselves; a preview whose pictures all fail shows the folder icon.
+- Fixed: a task that ended very quickly (restoring from the recycle bin, a small copy) could end before Pouch heard of it, so the list didn't refresh and "done" never showed.
+- Fixed: text fields in dialogs (new folder, rename, password, server details) were drawn broken, with the label cut and a stray blue block.
+- Fixed: the tour's network step highlighted Help and the last step highlighted nothing; the tour box covered the Menu button it pointed at.
+- Fixed: copies to and from servers showed as "netget" and "netput" in messages and the task list; scans of a drive were named after its mount folder instead of the drive.
+- "1 result" instead of "1 results"; labels of focused settings are readable.
+- Tests: tools/browsertest.js runs the TV app in Chromium 68 (also 79 and 132) against the real service, with pictures, videos, music, subtitles, archives, Wi-Fi transfer and an SFTP server, 33 steps; CI runs it on every push. tools/get-chromium.sh fetches those engines.
+
 ## [0.3.1] - 2026-12-28
 
 - Fixed: Wi-Fi transfer kept asking for the PIN after it was typed correctly, and scanning the QR code also ended on the PIN form. The page's login cookie was marked SameSite=Strict, and phone browsers leave such a cookie off when the page was opened from the camera or a typed address. It's SameSite=Lax now, and the page moves on after the PIN instead of reloading.

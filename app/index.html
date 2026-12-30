@@ -94,7 +94,8 @@
   .mtext { color: #b8c2ce; font-size: 25px; line-height: 1.4; margin-bottom: 16px; word-wrap: break-word; }
   .mtext .ver { margin-top: 14px; color: #6f7b8a; font-size: 21px; }
   .mitems { max-height: 620px; overflow: hidden; position: relative; }
-  .mi { position: relative; padding: 13px 22px; margin: 6px 0; border-radius: 12px; background: #212a35; border: 2px solid transparent; font-size: 26px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* display: block also for the text fields, which are <label> elements (inline by default). */
+  .mi { display: block; position: relative; padding: 13px 22px; margin: 6px 0; border-radius: 12px; background: #212a35; border: 2px solid transparent; font-size: 26px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .mi small { display: block; color: #8a96a5; font-size: 19px; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .mi.focus { background: #2d6cdf; border-color: #9cbcff; } .mi.focus small { color: #dbe6ff; }
   .mi.primary { background: #263a5e; } .mi.primary.focus { background: #2d6cdf; }
@@ -103,7 +104,7 @@
   .mi.sep { margin-top: 16px; }
   .mi.field span, .mi.choice span { display: block; color: #8a96a5; font-size: 19px; margin-bottom: 6px; }
   .mi.field input { width: 100%; box-sizing: border-box; font: inherit; font-size: 28px; padding: 8px 12px; border-radius: 8px; border: 2px solid #3a4655; background: #0e1318; color: #fff; outline: none; }
-  .mi.field.focus input { border-color: #fff; }
+  .mi.field.focus input { border-color: #fff; } .mi.field.focus span, .mi.choice.focus span, .mi.choice.focus i { color: #dbe6ff; }
   .mi.choice b { font-weight: 600; } .mi.choice i { position: absolute; right: 22px; top: 34px; font-style: normal; color: #8a96a5; }
   .mi.task.running small { color: #8fe39b; } .mi.task.failed small { color: #ff9aae; } .mi.task.focus small { color: #fff; }
   .mnote { margin-top: 12px; color: #6f7b8a; font-size: 20px; }
@@ -166,7 +167,18 @@
   #details .dprops td { padding: 5px 0; word-break: break-all; color: #e8ecf1; }
 
   /* video: Up next */
-  .upnext { position: absolute; right: 60px; bottom: 80px; width: 640px; padding: 26px 30px; background: rgba(20,26,34,.94); border-radius: 18px; border: 2px solid #f5c518; z-index: 4; }
+  /* video: full screen, with the title and a progress bar that show on any key and while paused */
+  #viewer.video .vbody { top: 0; height: 1080px; } #viewer.video .vbody video { height: 1080px; }
+  #viewer.video .vhead { opacity: 0; -webkit-transition: opacity .3s; transition: opacity .3s; }
+  #viewer.video.osdon .vhead { opacity: 1; }
+  .vctl { position: absolute; left: 0; bottom: 0; width: 1920px; height: 130px; padding: 34px 70px 0; box-sizing: border-box; background: rgba(8, 11, 15, .82); opacity: 0; -webkit-transition: opacity .3s; transition: opacity .3s; z-index: 3; }
+  #viewer.osdon .vctl { opacity: 1; }
+  .vctl .ost { position: absolute; left: 70px; top: 30px; width: 40px; font-size: 34px; color: #fff; }
+  .vctl .otime { position: absolute; left: 130px; top: 34px; font-size: 28px; color: #fff; white-space: nowrap; }
+  .vctl .oextra { position: absolute; right: 70px; top: 36px; font-size: 23px; color: #9aa6b5; white-space: nowrap; }
+  .vctl .obar { position: absolute; left: 70px; right: 70px; top: 88px; height: 10px; border-radius: 5px; background: #3a4655; overflow: hidden; }
+  .vctl .obar i { display: block; height: 10px; width: 0; background: #f5c518; }
+  .upnext { position: absolute; right: 60px; bottom: 160px; width: 640px; padding: 26px 30px; background: rgba(20,26,34,.94); border-radius: 18px; border: 2px solid #f5c518; z-index: 4; }
   .upnext b { display: block; font-size: 28px; margin-bottom: 8px; word-wrap: break-word; }
   .upnext small { color: #9aa6b5; font-size: 21px; }
 
@@ -195,6 +207,7 @@
   body.light #bar .tbar { background: #e6eaf0; }
 
   #toast { position: absolute; left: 410px; bottom: 96px; width: 1100px; padding: 18px 28px; box-sizing: border-box; border-radius: 14px; background: #233142; color: #fff; font-size: 24px; text-align: center; opacity: 0; -webkit-transition: opacity .25s; transition: opacity .25s; pointer-events: none; }
+  #viewer.video ~ #toast { bottom: 170px; }
   #toast.show { opacity: 1; } #toast.bad { background: #5a1f2b; }
 </style>
 </head>

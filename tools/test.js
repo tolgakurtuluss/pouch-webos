@@ -496,6 +496,31 @@ atest('viewer: archive entry with byte ranges; token needed; EXIF thumbnails; su
     });
   });
 });
+atest('viewer: text in old code pages comes as UTF-8; pictures without EXIF come whole when small', function (done) {
+  // "Güzel şçğı" in Windows-1254, and a long UTF-8 text cut in the middle of a character.
+  fs.writeFileSync(path.join(tmp, 'media', 'eski.txt'), new Buffer([0x47, 0xfc, 0x7a, 0x65, 0x6c, 0x20, 0xfe, 0xe7, 0xf0]));
+  fs.writeFileSync(path.join(tmp, 'media', 'long.txt'), new Buffer('ab\u015f\u015f\u015f', 'utf8'));
+  fs.writeFileSync(path.join(tmp, 'media', 'plain.png'), new Buffer([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]));
+  callM('status', {}, function (s) {
+    var base = require('url').parse(s.http.file);
+    get(base.port, base.path + '&n=262144&enc=1&p=' + encodeURIComponent(path.join(tmp, 'media', 'eski.txt')), {}, function (r1, b1) {
+      assert.strictEqual(r1.statusCode, 200);
+      assert.strictEqual(b1.toString('utf8'), 'G\u00fczel \u015f\u00e7\u011f');
+      // 4 bytes of "abşşş" end inside the second "ş": the half character is left out, the rest stays UTF-8.
+      get(base.port, base.path + '&n=5&enc=1&p=' + encodeURIComponent(path.join(tmp, 'media', 'long.txt')), {}, function (r2, b2) {
+        assert.strictEqual(b2.toString('utf8'), 'ab\u015f');
+        var tu = require('url').parse(s.http.thumb + '&p=' + encodeURIComponent(path.join(tmp, 'media', 'plain.png')));
+        get(tu.port, tu.path, {}, function (r3, b3) {
+          assert.strictEqual(r3.statusCode, 200);
+          assert.strictEqual(b3.length, 7);
+          var vu = require('url').parse(s.http.thumb + '&p=' + encodeURIComponent(path.join(tmp, 'media', 'film.mp4')));
+          // No video thumbnailer here: 404, and the app shows the video icon.
+          get(vu.port, vu.path, {}, function (r4) { assert.strictEqual(r4.statusCode, 404); done(); });
+        });
+      });
+    });
+  });
+});
 atest('Wi-Fi transfer: PIN, list, upload, download, stays in the folder, stops', function (done) {
   var shared = path.join(tmp, 'shared'); mkdirp(shared);
   write(path.join(shared, 'hello.txt'), 'hello');

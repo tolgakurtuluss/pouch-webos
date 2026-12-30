@@ -331,7 +331,7 @@ var steps = [
         until(function () { return win.__pouch.viewer() && win.__pouch.viewer().media; }, function () {
           var v = win.__pouch.viewer();
           for (var i = 0; i < 8; i++) key(K.RIGHT);
-          assert.ok(/^\+30 s/.test(text('#toast')), 'held Right steps 30 s: ' + text('#toast'));
+          assert.ok(/\+30 s$/.test(text('#viewer .vctl .otime')), 'held Right steps 30 s: ' + text('#viewer .vctl .otime'));
           v.media.dispatchEvent(new win.Event('ended'));
           assert.ok(/Up next in 10 s: walk\.mp4/.test(text('#viewer .upnext')), text('#viewer') + ' / toast: ' + text('#toast') + ' / upNext ' + v.upNext + ' fi ' + win.__pouch.st.fi + ' ' + allNames().join(','));
           key(K.BACK);

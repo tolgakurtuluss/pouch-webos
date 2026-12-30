@@ -29,6 +29,7 @@ function FileServer(opts) {
   this.port = 0;
   this.server = null;
   this.allow = opts.allow || function () { return true; };
+  this.videoThumb = opts.videoThumb || null;
 }
 
 FileServer.prototype.start = function (cb) {
@@ -67,13 +68,27 @@ FileServer.prototype._handle = function (req, res) {
   if (['/f', '/t', '/v'].indexOf(u.pathname) < 0 || u.query.t !== this.token) { res.statusCode = 403; return res.end('forbidden'); }
   var p = String(u.query.p || '');
   if (p.charAt(0) !== '/' || !this.allow(p)) { res.statusCode = 403; return res.end('forbidden'); }
-  // /t: the small thumbnail stored inside a JPEG, or 404 (the app then shows an icon).
+  // /t: the small thumbnail stored inside a JPEG. Pictures without one (PNG, screenshots, pictures from chat apps)
+  // are sent whole up to THUMB_FULL bytes, which the TV decodes quickly; bigger ones get 404 (the app shows an icon).
   if (u.pathname === '/t') {
+    // Videos: a frame from webOS's own video thumbnailer, where the TV lets Pouch use it.
+    if (/\.(mp4|m4v|mkv|webm|avi|mov|ts|m2ts|mts|mpg|mpeg|wmv|flv|3gp)$/i.test(p)) {
+      if (!this.videoThumb) { res.statusCode = 404; return res.end(); }
+      return this.videoThumb(p, function (err, jpg) {
+        if (err || !jpg) { res.statusCode = 404; return res.end(); }
+        sendFile(req, res, { query: {} }, jpg, 'image/jpeg');
+      });
+    }
     return media.exifThumb(p, function (e, thumb) {
-      if (!thumb) { res.statusCode = 404; return res.end(); }
-      res.setHeader('Content-Type', 'image/jpeg');
-      res.setHeader('Content-Length', thumb.length);
-      res.end(thumb);
+      if (thumb) {
+        res.setHeader('Content-Type', 'image/jpeg');
+        res.setHeader('Content-Length', thumb.length);
+        return res.end(thumb);
+      }
+      fs.stat(p, function (se, st) {
+        if (se || !st.isFile() || st.size > THUMB_FULL || !/^image\//.test(typeOf(p))) { res.statusCode = 404; return res.end(); }
+        sendFile(req, res, u, p);
+      });
     });
   }
   // /v: subtitles as WebVTT for the video player's <track>.
@@ -89,12 +104,18 @@ FileServer.prototype._handle = function (req, res) {
       });
     });
   }
+  sendFile(req, res, u, p);
+};
+var THUMB_FULL = 3 * 1024 * 1024;
+
+// A file with byte ranges (players seek with them).
+function sendFile(req, res, u, p, type) {
   fs.stat(p, function (err, st) {
     if (err || !st.isFile()) { res.statusCode = 404; return res.end('not found'); }
     var size = st.size, start = 0, end = size - 1;
     var range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
     res.setHeader('Accept-Ranges', 'bytes');
-    res.setHeader('Content-Type', typeOf(p));
+    res.setHeader('Content-Type', type || typeOf(p));
     if (range && size > 0) {
       if (range[1] === '' && range[2] !== '') { start = Math.max(0, size - +range[2]); }
       else { start = +range[1] || 0; if (range[2] !== '') end = Math.min(size - 1, +range[2]); }
@@ -105,6 +126,8 @@ FileServer.prototype._handle = function (req, res) {
     // n=<bytes>: only the start of the file (the text viewer), without a Range header and its CORS preflight.
     var limit = +u.query.n;
     if (!range && limit > 0 && limit < size) end = limit - 1;
+    // enc=1 (the text viewer): the text as UTF-8, whatever it was saved in (UTF-16, Turkish or Cyrillic Windows code pages).
+    if (u.query.enc === '1' && !range) return sendText(res, p, end + 1 < size ? end + 1 : size, end + 1 < size);
     res.setHeader('Content-Length', size ? end - start + 1 : 0);
     if (req.method === 'HEAD' || !size) return res.end();
     var rs = fs.createReadStream(p, { start: start, end: end });
@@ -112,6 +135,24 @@ FileServer.prototype._handle = function (req, res) {
     req.on('close', function () { try { rs.destroy(); } catch (e) {} });
     rs.pipe(res);
   });
-};
+}
+
+function sendText(res, p, n, cut) {
+  fs.open(p, 'r', function (oe, fd) {
+    if (oe) { res.statusCode = 404; return res.end('not found'); }
+    var buf = new Buffer(n);
+    fs.read(fd, buf, 0, n, 0, function (re, got) {
+      fs.close(fd, function () {});
+      if (re) { res.statusCode = 500; return res.end(); }
+      buf = buf.slice(0, got);
+      // A cut in the middle of a UTF-8 character would make clean UTF-8 look like an old code page.
+      if (cut) { var k = buf.length - 1, back = 0; while (k >= 0 && back < 3 && (buf[k] & 0xC0) === 0x80) { k--; back++; } if (k >= 0 && buf[k] >= 0xC0) buf = buf.slice(0, k); }
+      var out = new Buffer(media.decodeText(buf), 'utf8');
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      res.setHeader('Content-Length', out.length);
+      res.end(out);
+    });
+  });
+}
 
 module.exports = { FileServer: FileServer, typeOf: typeOf };

@@ -100,9 +100,40 @@ jobs:
           sudo apt-get update -q && sudo apt-get install -y -q samba
           sudo -E env "PATH=$PATH" node tools/nettest.js
 
+  # The TV app in the web engine of a webOS 5 TV (Chromium 68), with the real service, pictures, videos, music,
+  # subtitles, archives and an SFTP server, driven with remote-control keys (tools/browsertest.js).
+  browser:
+    runs-on: ubuntu-latest
+    needs: [sevenzip, nethelper]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: sevenzip
+          path: service/bin/
+      - uses: actions/download-artifact@v4
+        with:
+          name: nethelper
+          path: .
+      - run: chmod +x service/bin/7zz-host service/bin/pouchnet* tools/bin/*
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install ffmpeg and ImageMagick (test media)
+        run: sudo apt-get update -q && sudo apt-get install -y -q ffmpeg imagemagick fonts-dejavu-core
+      - name: Get Chromium 68 (webOS 5's engine)
+        run: sh tools/get-chromium.sh 68
+      - name: Walk through every screen in Chromium 68
+        run: node tools/browsertest.js "$(pwd)/build/chromium-68/chrome-linux/chrome" screenshots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots-chromium-68
+          path: screenshots/
+
   build:
     runs-on: ubuntu-latest
-    needs: tests
+    needs: [tests, browser]
     steps:
       - uses: actions/checkout@v4
         with:

@@ -22,6 +22,14 @@ var Service = require('webos-service');
 Service.fakes['luna://com.webos.service.pdm/getAttachedStorageDeviceList'] = function () {
   return { returnValue: true, storageDeviceList: [{ deviceType: 'usb', subDeviceList: [{ mountName: '/tmp/usb/sda/sda1', volumeLabel: 'SANDISK' }] }] };
 };
+// POUCH_FAKE_VTHUMB=1: a stand-in for webOS's video thumbnailer made with ffmpeg (browser test).
+if (process.env.POUCH_FAKE_VTHUMB) {
+  Service.fakes['luna://com.webos.service.videothumbnailer/getThumbnail'] = function (p) {
+    var r = require('child_process').spawnSync('ffmpeg', ['-v', 'error', '-y', '-ss', String(p.seekTime || 0), '-i', p.videoPath, '-frames:v', '1', '-s', p.width + 'x' + p.height, p.outputPath]);
+    var ok = r.status === 0 && fs.existsSync(p.outputPath) && fs.statSync(p.outputPath).size > 0;
+    return ok ? { returnValue: true, originalWidth: 640, originalHeight: 360 } : { returnValue: false, errorText: 'seek failed' };
+  };
+}
 require(path.join(root, 'service', 'index.js'));
 
 var calls = {}, nextId = 1;
@@ -75,7 +83,7 @@ http.createServer(function (req, res) {
     res.setHeader('Content-Type', /\.html$/.test(file) ? 'text/html' : /\.js$/.test(file) ? 'application/javascript' : /\.png$/.test(file) ? 'image/png' : 'text/plain');
     res.end(data);
   });
-}).listen(8890, '127.0.0.1', function () { console.log('Pouch preview: http://127.0.0.1:8890/'); });
+}).listen(+process.env.POUCH_DEV_PORT || 8890, '127.0.0.1', function () { console.log('Pouch preview: http://127.0.0.1:' + (+process.env.POUCH_DEV_PORT || 8890) + '/'); });
 
 function flush(c) {
   if (!c.waiter) return;
